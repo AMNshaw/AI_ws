@@ -1,3 +1,17 @@
 .venv/
 build/
 install/
+venv_dl/
+__pycache__/
+.pytest_cache/
+
+# 04_learned_lc: data, caches, training outputs
+practice/04_learned_lc/data/
+practice/04_learned_lc/cache/
+practice/04_learned_lc/runs/
+practice/04_learned_lc/figures/
+*.npy
+*.npz
+*.pt
+*.pth
+*.onnx

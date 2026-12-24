@@ -1,0 +1,28 @@
+# Base config. Each experiment = copy this file and change ONE thing.
+# Relative paths are resolved against the project root (04_learned_lc/).
+
+data:
+  root: ~/datasets/MulRan      # shared raw data, one folder per sequence: ~/datasets/MulRan/KAIST01/...
+  cache: cache                 # BEV .npy + per-sequence index.npz
+  pose_file: global_pose.csv
+  scan_dir: Ouster             # verified on DCC01: <SEQ>/Ouster/<timestamp_ns>.bin
+
+splits:
+  train: [KAIST01, KAIST02, KAIST03, Riverside01, Riverside02, Riverside03]
+  val: [KAIST03]               # TODO decide: KAIST03, or a slice of Riverside02
+  test: [DCC01, DCC02, DCC03]  # never train or tune on these
+
+keyframe:
+  min_dist: 1.5                # m between kept frames
+
+bev:
+  range: 40.0                  # +/- m
+  resolution: 0.4              # m / pixel -> 200 x 200
+  channels: [max_height, density, mean_intensity]
+
+labels:
+  pos_dist: 10.0               # m, GT distance for positives
+  neg_dist: 25.0               # m, GT distance for negatives (between = ignored)
+
+preprocess:
+  workers: 8
