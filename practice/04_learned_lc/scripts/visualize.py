@@ -2,15 +2,20 @@
 
     python scripts/visualize.py traj  [--seqs KAIST01 ...] [--source raw|cache]
     python scripts/visualize.py bev   --seq KAIST01 [--n 6]
-    python scripts/visualize.py pairs --seq KAIST01 [--n 4]
+    python scripts/visualize.py pairs --labels train_KAIST [--n 4] [--min-dt 30]
+    python scripts/visualize.py map   --seq DCC01 [--radius 40] [--center auto|x,y]
 
 traj:  all trajectories, colored by sequence. --source raw reads global_pose.csv
        (works right after download); --source cache reads index.npz (keyframes).
 bev:   n random cached BEVs, one row per sample, one column per channel.
-pairs: n random (query, positive) pairs side by side. Needs
-       cache/<SEQ>/labels.npz with key "positives": object array, positives[i]
-       = int array of frame indices that are positives of frame i (your step 6).
-       Can you tell by eye that each pair is the same place?
+pairs: n random (query, positive) revisit pairs side by side, from
+       cache/labels/<NAME>.npz (scripts/build_labels.py). Can you tell by eye
+       that each pair is the same place?
+map:   top-down local map: every keyframe near one spot, transformed into the
+       world frame and stacked. Checks pose + interpolation + extrinsic at once:
+       if any is wrong, walls seen on different passes show up doubled. Left
+       panel uses NO extrinsic (pretends GT pose is the lidar pose) for contrast.
+       --center auto picks the spot visited by the most separate passes.
 """
 from __future__ import annotations
 
@@ -27,7 +32,8 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 from lc.config import PROJECT_ROOT, load_config, resolve
-from lc.mulran import load_global_pose
+from lc.labels import csr_row
+from lc.mulran import load_global_pose, load_scan
 
 FIG_DIR = PROJECT_ROOT / "figures"
 
@@ -93,32 +99,117 @@ def plot_bev(cfg, seq, n, rng):
     _save(fig, f"bev_{seq}.png")
 
 
-def plot_pairs(cfg, seq, n, rng):
-    index = _load_index(cfg, seq)
-    ts, xyz = index["timestamps"], index["poses"][:, :3, 3]
-    positives = np.load(resolve(cfg.data.cache) / seq / "labels.npz", allow_pickle=True)["positives"]
-    candidates = [i for i in range(len(ts)) if len(positives[i]) > 0]
-    picks = rng.choice(candidates, size=min(n, len(candidates)), replace=False)
-    fig, axes = plt.subplots(len(picks), 2, figsize=(7, 3.5 * len(picks)), squeeze=False)
-    for r, q in enumerate(picks):
-        p = int(rng.choice(positives[q]))
-        dist = np.linalg.norm(xyz[q] - xyz[p])
+def plot_pairs(cfg, labels_name, n, rng, min_dt):
+    """Random (query, positive) pairs. Prefers positives from another sequence,
+    else from the same sequence but >= min_dt seconds apart (a real revisit, not
+    the next frame of the same drive)."""
+    lab = np.load(resolve(cfg.data.cache) / "labels" / f"{labels_name}.npz")
+    seqs, sid, ts, xy = lab["seqs"], lab["seq_id"], lab["timestamps"], lab["xy"]
+
+    def revisits(q):
+        p = csr_row(lab["pos_ptr"], lab["pos_idx"], q)
+        cross = p[sid[p] != sid[q]]
+        if len(cross):
+            return cross
+        return p[np.abs(ts[p] - ts[q]) * 1e-9 >= min_dt]
+
+    candidates = [q for q in rng.permutation(len(ts)) if len(revisits(q))][:n]
+    if not candidates:
+        print(f"no revisit pairs in {labels_name} (min_dt {min_dt} s)")
+        return
+    fig, axes = plt.subplots(len(candidates), 2, figsize=(7, 3.6 * len(candidates)), squeeze=False)
+    for r, q in enumerate(candidates):
+        p = int(rng.choice(revisits(q)))
+        dist = np.linalg.norm(xy[q] - xy[p])
         dt = (int(ts[p]) - int(ts[q])) * 1e-9
-        for c, (i, tag) in enumerate([(q, "query"), (p, f"pos  d={dist:.1f} m  dt={dt:+.0f} s")]):
+        for c, (i, tag) in enumerate([(q, "query"), (p, f"pos d={dist:.1f} m dt={dt:+.0f} s")]):
             ax = axes[r, c]
-            ax.imshow(_load_bev(cfg, seq, int(ts[i]))[1], origin="lower", cmap="gray")  # density
-            ax.set_title(f"{tag}  #{i}", fontsize=9)
+            bev = _load_bev(cfg, str(seqs[sid[i]]), int(ts[i]))
+            ax.imshow(bev[1], origin="lower", cmap="gray")  # density
+            ax.set_title(f"{tag}\n{seqs[sid[i]]} #{lab['frame'][i]}", fontsize=8)
             ax.set_xticks([])
             ax.set_yticks([])
-    _save(fig, f"pairs_{seq}.png")
+    _save(fig, f"pairs_{labels_name}.png")
+
+
+def _passes(ts: np.ndarray, gap_s: float = 30.0) -> np.ndarray:
+    """Label frames into passes: a new pass starts after a time gap > gap_s."""
+    order = np.argsort(ts)
+    new = np.r_[True, np.diff(ts[order]) * 1e-9 > gap_s]
+    out = np.empty(len(ts), dtype=np.int64)
+    out[order] = np.cumsum(new) - 1
+    return out
+
+
+def plot_map(cfg, seq, radius, center, res=0.1):
+    from scipy.spatial import cKDTree
+
+    index = _load_index(cfg, seq)
+    ts, files = index["timestamps"], index["scan_files"]
+    lidar, base = index["poses"], index["base_poses"]
+    xy = lidar[:, :2, 3]
+
+    if center == "auto":
+        tree = cKDTree(xy)
+        n_pass = [len(np.unique(_passes(ts[nb]))) for nb in tree.query_ball_point(xy, r=15.0)]
+        c = xy[int(np.argmax(n_pass))]
+    else:
+        c = np.array([float(v) for v in center.split(",")])
+    sel = np.flatnonzero(np.linalg.norm(xy - c, axis=1) < radius)
+    passes = _passes(ts[sel])
+    print(f"  center ({c[0]:.1f}, {c[1]:.1f}); {len(sel)} keyframes in {passes.max() + 1} passes")
+
+    origin = np.r_[c, 0.0]                     # subtract before float32: UTM is ~4e6 m
+    size = int(round(2 * radius / res))
+    clouds = {"no extrinsic (pose = lidar)": [], "with extrinsic": []}
+    pass_pts = []
+    for k, f in zip(sel, files[sel]):
+        p = load_scan(f)
+        p = p[p[:, 2] > -1.0][::2, :3].astype(np.float64)   # drop ground: walls/trees show alignment
+        for name, T in (("no extrinsic (pose = lidar)", base[k]), ("with extrinsic", lidar[k])):
+            w = p @ T[:3, :3].T + (T[:3, 3] - origin)
+            clouds[name].append(w)
+        pass_pts.append(np.full(len(p), passes[np.searchsorted(sel, k)]))
+
+    fig, axes = plt.subplots(1, 3, figsize=(19, 6.5))
+    for ax, (name, parts) in zip(axes[:2], clouds.items()):
+        w = np.concatenate(parts)
+        img, _, _ = np.histogram2d(w[:, 1], w[:, 0], bins=size, range=[[-radius, radius]] * 2)
+        occupied = (img > 0).mean()
+        ax.imshow(np.log1p(img), origin="lower", cmap="magma",
+                  extent=[-radius, radius, -radius, radius])
+        ax.set_title(f"{name}\noccupied cells {100 * occupied:.1f}% (lower = sharper)", fontsize=10)
+        ax.set_xlabel("x [m]")
+        ax.set_ylabel("y [m]")
+
+    w = np.concatenate(clouds["with extrinsic"])
+    pid = np.concatenate(pass_pts)
+    m = (np.abs(w[:, 0]) < radius) & (np.abs(w[:, 1]) < radius)
+    keep = np.random.default_rng(0).permutation(np.flatnonzero(m))[:400_000]
+    axes[2].scatter(w[keep, 0], w[keep, 1], c=pid[keep], s=0.05, cmap="tab10",
+                    vmin=0, vmax=9, rasterized=True)
+    for q in np.unique(passes):
+        t = lidar[sel[passes == q], :2, 3] - c
+        axes[2].plot(t[:, 0], t[:, 1], "-", lw=1.5, color=plt.cm.tab10(q % 10), label=f"pass {q}")
+    axes[2].set_xlim(-radius, radius)
+    axes[2].set_ylim(-radius, radius)
+    axes[2].set_aspect("equal")
+    axes[2].set_title("with extrinsic, colored by pass (lines = lidar trajectory)", fontsize=10)
+    axes[2].legend(fontsize=7, markerscale=10, loc="upper right")
+    fig.suptitle(f"{seq} local map, {len(sel)} keyframes, no deskew", fontsize=11)
+    _save(fig, f"map_{seq}.png")
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("mode", choices=["traj", "bev", "pairs"])
+    ap.add_argument("mode", choices=["traj", "bev", "pairs", "map"])
     ap.add_argument("--config", default="configs/base.yaml")
     ap.add_argument("--seqs", nargs="*")
     ap.add_argument("--seq")
+    ap.add_argument("--labels", help="labels name for pairs, e.g. train_KAIST")
+    ap.add_argument("--min-dt", type=float, default=30.0)
+    ap.add_argument("--radius", type=float, default=40.0)
+    ap.add_argument("--center", default="auto", help="auto, or x,y in world (UTM) meters")
     ap.add_argument("--source", choices=["raw", "cache"], default="raw")
     ap.add_argument("--n", type=int, default=6)
     ap.add_argument("--seed", type=int, default=0)
@@ -129,12 +220,18 @@ def main():
     if args.mode == "traj":
         seqs = args.seqs or list(dict.fromkeys(cfg.splits.train + cfg.splits.val + cfg.splits.test))
         plot_traj(cfg, seqs, args.source)
-    elif args.seq is None:
-        ap.error(f"{args.mode} needs --seq")
+    elif args.mode == "map":
+        if args.seq is None:
+            ap.error("map needs --seq")
+        plot_map(cfg, args.seq, args.radius, args.center)
     elif args.mode == "bev":
+        if args.seq is None:
+            ap.error("bev needs --seq")
         plot_bev(cfg, args.seq, args.n, rng)
     else:
-        plot_pairs(cfg, args.seq, args.n, rng)
+        if args.labels is None:
+            ap.error("pairs needs --labels")
+        plot_pairs(cfg, args.labels, args.n, rng, args.min_dt)
 
 
 if __name__ == "__main__":

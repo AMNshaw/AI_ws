@@ -4,15 +4,16 @@
                                  [--index-only] [--overwrite]
 
 Output, per sequence:
-    cache/<SEQ>/index.npz   timestamps (K,) int64 ns, poses (K, 4, 4), scan_files (K,) str
+    cache/<SEQ>/index.npz   timestamps (K,) int64 ns, scan_files (K,) str,
+                            poses (K, 4, 4)      T_world_lidar  <- use this (keyframes, labels, maps)
+                            base_poses (K, 4, 4) T_world_base   (raw GT, interpolated)
     cache/<SEQ>/bev/<timestamp>.npy   (C, H, W) float16
 
 Pipeline: list scans -> interpolate GT pose -> drop scans outside pose range
--> select keyframes -> BEV. Re-running skips BEVs that already exist, so an
+-> apply extrinsic (base -> lidar) -> select keyframes -> BEV. Re-running skips BEVs that already exist, so an
 interrupted run can resume. --index-only stops after index.npz (useful to plot
 trajectories before make_bev exists).
 
-Depends on your TODOs: lc.mulran.load_scan, lc.mulran.select_keyframes, lc.bev.make_bev.
 """
 from __future__ import annotations
 
@@ -29,7 +30,8 @@ from tqdm import tqdm
 
 from lc.bev import make_bev
 from lc.config import load_config, resolve
-from lc.mulran import interpolate_poses, list_scans, load_global_pose, load_scan, select_keyframes
+from lc.mulran import (base_to_lidar, interpolate_poses, list_scans, load_global_pose, load_scan,
+                       select_keyframes)
 
 
 def build_index(seq_dir: Path, cfg) -> dict:
@@ -38,9 +40,10 @@ def build_index(seq_dir: Path, cfg) -> dict:
     scan_poses, valid = interpolate_poses(pose_ts, poses, scan_ts)
     n_all = len(scan_ts)
 
-    scan_ts, scan_poses = scan_ts[valid], scan_poses[valid]
+    scan_ts, base_poses = scan_ts[valid], scan_poses[valid]
     scan_paths = [p for p, v in zip(scan_paths, valid) if v]
-    keep = select_keyframes(scan_poses[:, :3, 3], cfg.keyframe.min_dist)
+    lidar_poses = base_poses @ base_to_lidar(cfg)   # T_world_lidar = T_world_base @ T_base_lidar
+    keep = select_keyframes(lidar_poses[:, :3, 3], cfg.keyframe.min_dist)
 
     print(
         f"  {seq_dir.name}: {n_all} scans -> {len(scan_ts)} in pose range "
@@ -48,7 +51,8 @@ def build_index(seq_dir: Path, cfg) -> dict:
     )
     return {
         "timestamps": scan_ts[keep],
-        "poses": scan_poses[keep],
+        "poses": lidar_poses[keep],
+        "base_poses": base_poses[keep],
         "scan_files": np.array([str(scan_paths[i]) for i in keep]),
     }
 

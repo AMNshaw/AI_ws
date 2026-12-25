@@ -71,10 +71,11 @@ def main():
         print(f"[{split}]")
         for seq in getattr(cfg.splits, split):
             all_ok &= check_sequence(root / seq, cfg)
-    leak = set(cfg.splits.test) & (set(cfg.splits.train) | set(cfg.splits.val))
-    if leak:
-        print(f"ERROR: test sequences also in train/val: {sorted(leak)}")
-        all_ok = False
+    train, val, test = map(set, (cfg.splits.train, cfg.splits.val, cfg.splits.test))
+    for a, b, msg in [(test, train | val, "test also in train/val"), (val, train, "val also in train")]:
+        if a & b:
+            print(f"ERROR: {msg}: {sorted(a & b)}")
+            all_ok = False
     sys.exit(0 if all_ok else 1)
 
 

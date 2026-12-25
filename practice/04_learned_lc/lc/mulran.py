@@ -18,7 +18,8 @@ from scipy.spatial.transform import Rotation, Slerp
 
 
 def load_global_pose(csv_path: str | Path) -> tuple[np.ndarray, np.ndarray]:
-    """Read MulRan global_pose.csv.
+    """Read MulRan global_pose.csv: T_world_base (vehicle base_link, NOT the lidar).
+    Lidar pose = T_world_base @ base_to_lidar(cfg).
 
     Expected row: timestamp_ns, r11, r12, r13, tx, r21, r22, r23, ty, r31, r32, r33, tz
     (3x4 [R|t], row-major). Verified on DCC01: R orthonormal, ~4.9 km path.
@@ -35,6 +36,23 @@ def load_global_pose(csv_path: str | Path) -> tuple[np.ndarray, np.ndarray]:
     poses[:, :3, :] = vals.reshape(-1, 3, 4)
     order = np.argsort(ts, kind="stable")
     return ts[order], poses[order]
+
+
+def make_transform(xyz, rpy_deg) -> np.ndarray:
+    """4x4 homogeneous transform from translation and roll/pitch/yaw in degrees.
+
+    Rotation = Rz(yaw) @ Ry(pitch) @ Rx(roll), the ROS / tf convention
+    (scipy "xyz" lowercase = extrinsic axes, applied roll first).
+    """
+    T = np.eye(4)
+    T[:3, :3] = Rotation.from_euler("xyz", rpy_deg, degrees=True).as_matrix()
+    T[:3, 3] = xyz
+    return T
+
+
+def base_to_lidar(cfg) -> np.ndarray:
+    """T_base_lidar from the config's extrinsic section."""
+    return make_transform(cfg.extrinsic.base_lidar_xyz, cfg.extrinsic.base_lidar_rpy_deg)
 
 
 def list_scans(scan_dir: str | Path, suffix: str = ".bin") -> tuple[np.ndarray, list[Path]]:
@@ -88,22 +106,46 @@ def interpolate_poses(
     return out, valid
 
 
-def load_scan(path: str | Path) -> np.ndarray:
-    """TODO(you): read one Ouster .bin.
+OUSTER_POINTS = 64 * 1024  # OS1-64: 64 beams x 1024 columns, every file is exactly this
 
-    Read the first frame by hand first: np.fromfile(..., np.float32), check the
-    total length, try reshapes, look at value ranges per column. Don't assume.
-    Return (N, C) float32 with x, y, z, intensity in the first 4 columns.
+
+def load_scan(path: str | Path, min_range: float = 2.5) -> np.ndarray:
+    """Read one MulRan Ouster .bin -> (N, 4) float32 [x, y, z, intensity], sensor frame.
+
+    File = 65536 points x 4 float32, column-major (64 beams of column 0, then
+    column 1, ...). Checked on DCC01: every file is 1048576 bytes.
+
+    Dropped:
+      - no-return points, stored as exactly (0, 0, 0): ~40% of each frame
+      - points within min_range (horizontal) of the sensor: ego vehicle roof
     """
-    raise NotImplementedError("load_scan: implement after inspecting a real frame")
+    pts = np.fromfile(path, dtype=np.float32)
+    if pts.size != OUSTER_POINTS * 4:
+        raise ValueError(f"{path}: {pts.size} floats, expected {OUSTER_POINTS * 4}")
+    pts = pts.reshape(-1, 4)
+    r2 = pts[:, 0] ** 2 + pts[:, 1] ** 2
+    keep = np.any(pts[:, :3] != 0, axis=1) & (r2 >= min_range**2)
+    return pts[keep]
 
 
 def select_keyframes(positions: np.ndarray, min_dist: float) -> np.ndarray:
-    """TODO(you, optional): keep a frame only after moving >= min_dist since the last kept one.
+    """Keep a frame only after moving >= min_dist since the last KEPT frame.
+
+    Measured from the last kept frame, not the previous frame: at 10 Hz and
+    walking speed every step is < min_dist, so a step-based rule would drop
+    everything; this one still keeps one frame per min_dist travelled.
 
     Args:
         positions: (M, 3) or (M, 2), in time order
     Returns:
-        (K,) int indices into positions
+        (K,) int64 indices into positions; always includes frame 0
     """
-    raise NotImplementedError("select_keyframes: implement the distance-based filter")
+    if len(positions) == 0:
+        return np.zeros(0, dtype=np.int64)
+    keep = [0]
+    last = positions[0]
+    for i in range(1, len(positions)):
+        if np.linalg.norm(positions[i] - last) >= min_dist:
+            keep.append(i)
+            last = positions[i]
+    return np.array(keep, dtype=np.int64)
