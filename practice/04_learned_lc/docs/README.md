@@ -1,0 +1,14 @@
+# 階段筆記
+
+每個階段一份，內容是結果、判斷依據和討論過的重點，精簡過。原始數字的總表在 [`../experiments.md`](../experiments.md)，計畫在 [`../ROADMAP.md`](../ROADMAP.md)。
+
+| 階段 | 筆記 | 狀態 |
+|---|---|---|
+| 0 環境 | —（venv：`~/AI_ws/venv_dl`，cu121） | 完成 |
+| 1 資料管線 | [stage1_data_pipeline.md](stage1_data_pipeline.md) | 完成；DCC01、KAIST01/02、Riverside01 已快取 |
+| 2 評估與 baseline | [stage2_eval_baseline.md](stage2_eval_baseline.md) | 完成；SC DCC01 R@1 0.866（反向 0.381） |
+| 3 第一個模型 | `stage3_first_model.md`（之後新增） | 還沒開始；需要驗證集（KAIST03） |
+| 4 實驗迭代 | `stage4_experiments.md`（之後新增） | — |
+| 5 接回 SLAM | `stage5_slam_integration.md`（之後新增） | 選做 |
+
+每份筆記的格式：摘要（產出、結論、待辦）→ 細節（每個判斷都附量測依據）→ 怎麼重現。

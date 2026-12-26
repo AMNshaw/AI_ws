@@ -1,4 +1,42 @@
-# MulRan 資料格式筆記
+# 第 1 階段：資料管線（MulRan）
+
+> 對應 ROADMAP 第 1 階段。上一階段：第 0 階段（環境），下一階段：[第 2 階段：評估與 baseline](stage2_eval_baseline.md)。
+
+## 摘要
+
+**產出**
+
+| 檔案 | 做什麼 |
+|---|---|
+| `lc/mulran.py` | 讀 `.bin`（去掉 (0,0,0) 無回波點約 39%、2.5 m 內車頂點）、讀 `global_pose.csv`（int64 ns、float64 位置）、pose 插值（範圍外丟掉，不 clamp）、外參 `base_to_lidar` |
+| `lc/bev.py` | 200×200 BEV：max height / log density / mean intensity，**固定**正規化常數 |
+| `lc/labels.py` | 同地點多序列合併做跨 session 正樣本；正樣本 < 10 m、非負樣本 < 25 m；CSR 儲存 |
+| `scripts/` | `preprocess`、`build_labels`、`inspect_data`（Q1–Q10）、`visualize`（traj / bev / pairs / map）、`check_dataset` |
+
+**快取狀態（`cache/<SEQ>/`，keyframe 每 1.5 m 一幀，`index.npz` 的 `poses` 是 T_world_lidar）**
+
+| 序列 | 用途 | 原始 scan → pose 範圍內 → keyframe | 軌跡長度 |
+|---|---|---|---|
+| DCC01 | test | → 2453 | 4.9 km |
+| KAIST01 | train | 8225 → 8137 → 3315 | 6.1 km |
+| KAIST02 | train | 8941 → 8865 → 3304 | 6.0 km |
+| Riverside01 | train | 5537 → 5450 → 3029 | 6.4 km |
+
+還沒下載：KAIST03（val）、Riverside02/03、DCC02/03。KAIST01 的原始資料少 2 個 scan（一個不存在、一個被截斷），兩個都在 pose 時間範圍外，不影響。
+
+**最重要的五件事**
+
+1. `global_pose.csv` 是**車體（base_link）**，不是 lidar；Ouster 轉 180° 裝，感測器 +x 朝車尾（第 8 節）。
+2. 時間戳用 **int64**、UTM 位置用 **float64**（第 7 節）。
+3. 每幀約 39% 是 (0,0,0) 無回波點，要丟掉（第 4 節）。
+4. 感測器座標 330°–36° 是**固定盲區**，在車尾（第 5 節）。第 2 階段發現它會讓 C++ Scan Context 的 fast align 失效。
+5. 先寫探測程式量出來，再寫常數；不要只憑假設（第 9 節）。
+
+**待辦：** 新序列（KAIST / Riverside）還沒重跑 `inspect_data.py` 和局部地圖的外參檢查；目前的常數和外參只在 DCC01 上驗證過。
+
+---
+
+# 資料格式細節
 
 量測方式：`scripts/inspect_data.py --seq DCC01`（Q1–Q10 對應下面各節）。
 換新序列時重跑一次，數字差很多就要回頭檢查 `lc/bev.py` 和 `lc/mulran.py` 的常數。
@@ -132,7 +170,7 @@ Ouster 是**旋轉式**雷射：64 條雷射線垂直排成一排，整排一起
 - 原因：硬體遮擋，很可能是車頂上的其他感測器。不是程式的 bug。
 - 影響：盲區跟著車子轉。**反向回訪時盲區會在另一側**，兩張 BEV 看到的是不同的半邊世界。
 - 用 Scan Context 的 sector（6°）量（`probe_reverse.py` P0）：**330°–36° 這 11 個 sector 有 98% 以上的幀完全是空的**，比上面的 ±30° 略寬、而且不對稱。
-- 但實測盲區**不是**反向回訪失敗的主因：同向配對故意再遮掉 11 欄，SC 距離幾乎不變（P3）。主因是對向車道約 3.5 m 的側向偏移（P4），詳見 `experiments.md`。盲區真正的傷害是在 C++ 的 sector key fast align（固定的 0 欄把對齊拉向 shift 0）。
+- 但實測盲區**不是**反向回訪失敗的主因：同向配對故意再遮掉 11 欄，SC 距離幾乎不變（P3）。主因是對向車道約 3.5 m 的側向偏移（P4），詳見[第 2 階段筆記](stage2_eval_baseline.md#5-反向回訪為什麼難)。盲區真正的傷害是在 C++ 的 sector key fast align（固定的 0 欄把對齊拉向 shift 0）。
 - 做隨機旋轉增強時，盲區也會跟著被轉到任意角度。
 
 ---

@@ -11,7 +11,7 @@ data:
 # base_link, so lidar pose in world = T_world_base @ T_base_lidar.
 # Source: github.com/aock/mulran2bag (estimated from the MulRan paper, not an
 # official calibration file). Independently checked on DCC01 opposite-direction
-# revisits: yaw ~180 deg and x ~ +1-1.7 m fit best (docs/mulran_data_notes.md).
+# revisits: yaw ~180 deg and x ~ +1-1.7 m fit best (docs/stage1_data_pipeline.md).
 extrinsic:
   base_lidar_xyz: [1.7042, -0.021, 1.8047]        # m
   base_lidar_rpy_deg: [0.0001, 0.0003, 179.6654]  # roll, pitch, yaw
