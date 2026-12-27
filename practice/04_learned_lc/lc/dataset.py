@@ -84,9 +84,9 @@ class BevDataset(Dataset):
         return len(self.files)
 
     def __getitem__(self, i: int) -> dict:
-        bev = np.load(self.files[i]).astype(np.float32)   # stored float16
+        bev = np.load(self.files[i])                     # float16: cast on the GPU (half the copy)
         return {
-            "bev": torch.from_numpy(bev),                       # (3, H, W)
+            "bev": torch.from_numpy(bev),                       # (3, H, W) float16
             "xy": torch.from_numpy(self.pool.xy[i].copy()),     # (2,) float64: keep, UTM
             "index": i,
             "seq_id": int(self.pool.seq_id[i]),

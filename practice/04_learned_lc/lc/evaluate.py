@@ -1,4 +1,8 @@
-"""Place-recognition evaluation, single-sequence loop protocol (ROADMAP stage 2).
+"""Place-recognition evaluation (ROADMAP stage 2).
+
+Two protocols: single-sequence loops (below, test on DCC01) and cross-session
+(gt_cross_session: queries from one drive, database = other drives; val on
+KAIST03 -> KAIST01/02).
 
 Protocol
   - Query i may only retrieve database frames recorded >= min_gap_s earlier
@@ -72,35 +76,58 @@ def gt_revisits(xy: np.ndarray, yaw: np.ndarray, timestamps: np.ndarray,
     is_rev = nn_dist <= true_dist
     dyaw = np.full(N, np.nan)
     dyaw[is_rev] = wrap_deg(np.degrees(yaw[is_rev] - yaw[nn[is_rev]]))
-    direction = np.zeros(N, dtype=np.int64)
+    return {"nn": nn, "nn_dist": nn_dist, "is_revisit": is_rev, "dyaw": dyaw,
+            "direction": _direction(is_rev, dyaw)}
+
+
+def _direction(is_rev: np.ndarray, dyaw: np.ndarray) -> np.ndarray:
+    direction = np.zeros(len(is_rev), dtype=np.int64)
     a = np.abs(dyaw)
     direction[is_rev & (a < 45)] = 1
     direction[is_rev & (a > 135)] = 2
     direction[is_rev & (a >= 45) & (a <= 135)] = 3
+    return direction
+
+
+def gt_cross_session(q_xy: np.ndarray, q_yaw: np.ndarray, db_xy: np.ndarray, db_yaw: np.ndarray,
+                     true_dist: float = 5.0) -> dict:
+    """Cross-session protocol: queries from one drive, database = other drives of
+    the same place. No time gap needed (different recordings). Same output as
+    gt_revisits, with nn indexing the database."""
+    nn_dist, nn = cKDTree(db_xy).query(q_xy, distance_upper_bound=true_dist)
+    is_rev = np.isfinite(nn_dist)
+    nn = np.where(is_rev, nn, -1).astype(np.int64)
+    dyaw = np.full(len(q_xy), np.nan)
+    dyaw[is_rev] = wrap_deg(np.degrees(q_yaw[is_rev] - db_yaw[nn[is_rev]]))
     return {"nn": nn, "nn_dist": nn_dist, "is_revisit": is_rev, "dyaw": dyaw,
-            "direction": direction}
+            "direction": _direction(is_rev, dyaw)}
 
 
 DIRECTIONS = {"all": None, "same": 1, "reverse": 2, "oblique": 3}
 
 
 def evaluate(ranked: np.ndarray, score: np.ndarray, xy: np.ndarray, gt: dict,
-             true_dist: float = 5.0) -> dict:
+             true_dist: float = 5.0, db_xy: np.ndarray | None = None,
+             k_1pct: int | None = None) -> dict:
     """Recall@1, Recall@1%, F1max (+ PR curve) overall and per direction subset.
 
     Args:
         ranked: (N, K) database indices per query, best first, -1 = none
         score:  (N,) top-1 score, lower = more similar (inf = no database)
-        xy:     (N, 2) GT positions
-        gt:     output of gt_revisits
+        xy:     (N, 2) GT positions of the queries
+        gt:     output of gt_revisits / gt_cross_session
+        db_xy:  (M, 2) GT positions of the database; None = the queries themselves
+                (single-sequence protocol)
+        k_1pct: K for Recall@1%; default ceil(1% of the database size)
     """
     N = len(xy)
-    k1pct = max(1, math.ceil(0.01 * N))
+    db_xy = xy if db_xy is None else db_xy
+    k1pct = k_1pct or max(1, math.ceil(0.01 * len(db_xy)))
     if ranked.shape[1] < k1pct:
         raise ValueError(f"need top-{k1pct} for Recall@1%, got {ranked.shape[1]}")
 
     valid = ranked >= 0
-    d = np.where(valid, np.linalg.norm(xy[np.where(valid, ranked, 0)] - xy[:, None], axis=2),
+    d = np.where(valid, np.linalg.norm(db_xy[np.where(valid, ranked, 0)] - xy[:, None], axis=2),
                  np.inf)
     hit = d <= true_dist                                      # (N, K)
     top1_ok = hit[:, 0]

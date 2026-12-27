@@ -4,7 +4,10 @@
 
 | # | 日期 | 方法 / 改動 | Config | Val R@1 | Val R@1% | Val F1max | 備註 |
 |---|---|---|---|---|---|---|---|
-| 0 | 2026-12-26 | Scan Context（baseline，20×60，80 m，ring key top-10） | — | — | — | — | 還沒有 KAIST03（val），DCC01 數字見下方 |
+| 0 | 2026-12-26 | Scan Context（baseline，20×60，80 m，ring key top-10） | — | 0.995 | 0.998 | 0.997 | Val = KAIST03→KAIST01/02，反向 0.989（n=87）；DCC01 數字見下方 |
+| — | 2026-12-27 | ResNet18+GeM（ImageNet 權重，**還沒訓練**） | base.yaml | 0.967 | 0.998 | 0.967 | 只是起點；這個驗證集太簡單，見 docs/stage3_first_model.md |
+
+**驗證集候選（還沒採用）：KAIST02 單序列**，SC：全部 0.898、同向 0.993、反向 0.617（n=366）。
 
 ## 最終測試（DCC，只跑一次）
 

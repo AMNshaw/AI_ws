@@ -2,7 +2,7 @@
 
 > 對應 ROADMAP 第 3 階段。上一階段：[第 2 階段：評估與 baseline](stage2_eval_baseline.md)，下一階段：第 4 階段（實驗迭代）。
 
-**狀態：進行中。** `lc/dataset.py`、`lc/loss.py`、`lc/model.py` 已寫好，並用真實資料驗證（見「已完成的部分」）；`scripts/train.py` 還沒寫。
+**狀態：進行中。** dataset、loss、model、`scripts/train.py` 都寫好了；單一 batch overfit 和 100 步 smoke test 都通過。**還沒做完整訓練**，因為發現驗證集 KAIST03 太簡單（見「驗證集太簡單」），要先決定驗證集。
 
 ---
 
@@ -180,11 +180,70 @@ anchor 兩兩 > 25 m，正樣本離 anchor < 10 m，所以只要 25 > 2 × 10，
 
 ---
 
+## `scripts/train.py`
+
+```bash
+PYTHONPATH= ~/AI_ws/venv_dl/bin/python scripts/train.py --exp overfit --overfit 300   # debug 步驟 1
+PYTHONPATH= ~/AI_ws/venv_dl/bin/python scripts/train.py --exp smoke --max-steps 100   # 端到端檢查
+PYTHONPATH= ~/AI_ws/venv_dl/bin/python scripts/train.py --exp first_model             # 完整訓練
+```
+
+- 輸出在 `runs/<exp>/`：`config.yaml`、`tb/`（TensorBoard）、`metrics.jsonl`（每個 epoch 一行）、`last.pt`、`best.pt`（Val R@1 最高的那個）。
+- 超參數都在 `configs/base.yaml` 的 `model`、`train`、`val`。學習率先用固定值，不加 scheduler，第 4 階段再試。
+- 驗證：`CrossSessionVal`。用 query 序列的每一幀，在 database 序列裡找最近的向量，協定是 `lc/evaluate.py` 的 `gt_cross_session`，跨 session 不需要 30 秒的時間間隔。R@1% 的 K 是 database 的 1%。
+- `lc/infer.py`：`embed_files` 進入前會切到 **eval 模式**，讓 BatchNorm 用累積的統計值，結束後切回原本的模式；`knn` 在 GPU 上暴力搜尋。
+- BEV 用 float16 從 DataLoader 傳到 GPU 再轉 float32，傳輸量少一半。
+
+### Overfit 測試（debug 步驟 1）：通過
+
+同一個 batch 訓練 300 步：
+
+| step | loss | active | positive 平均距離 | negative 平均距離 |
+|---|---|---|---|---|
+| 0 | 0.209 | 100% | 0.549 | 0.664 |
+| 25 | **0.000** | 0% | 0.363 | 1.127 |
+| 299 | 0.000 | 0% | 0.337 | 1.093 |
+
+- 25 步內 loss 就到 0，資料、loss、optimizer 的串接是對的。
+- loss 到 0 之後距離就不再變：triplet loss 是 hinge，所有 anchor 都滿足 margin 0.2 之後梯度就是 0，所以不會繼續把 positive 拉到 0。
+- 同一個 batch 換成 eval 模式，loss 也是 0。300 步之後 BN 的累積統計值已經收斂到這個 batch 的值，所以兩種模式一樣。
+- 注意 step 0 的距離（0.549 / 0.664）跟前面 eval 模式量的（0.32 / 0.51）不一樣：train 模式的 BN 用的是這個 batch 自己的統計值，eval 模式用的是 ImageNet 累積的值。
+
+### Smoke test：100 步
+
+一個 epoch 584 步，約 **30 秒**（每步約 0.05 s）；一次驗證約 3 秒。完整 30 個 epoch 估計約 15 分鐘。
+
+### 驗證集太簡單（重要）
+
+| 方法 | 驗證集 | 全部 R@1 | 同向 R@1 | 反向 R@1（n） |
+|---|---|---|---|---|
+| **模型（還沒訓練）** | KAIST03 → KAIST01/02 | **0.967** | 0.969 | 0.943（87） |
+| 模型（訓練 100 步） | 同上 | 0.971 | 0.974 | 0.920（87） |
+| **Scan Context** | 同上 | **0.995** | 0.996 | 0.989（87） |
+
+**還沒訓練就 0.967，SC 更到 0.995**，這個驗證集分不出好壞。原因：
+- 跨 session 時，GT 最近的那一幀中位數只差 **0.35 m**（p90 0.76 m），三次錄製都走同一條車道。
+- 反向只有 87 個，而且 SC 也有 0.989，因為側向偏移很小。
+
+用 `gt_revisits` 數各序列自己的回訪（單序列協定，跟 DCC01 測試一樣）：
+
+| 序列 | 回訪 | 同向 | 反向 |
+|---|---|---|---|
+| KAIST01 | 1148 | 1036 | 103 |
+| **KAIST02** | 1492 | 1118 | **366**（側向偏移中位數 2.94 m） |
+| KAIST03 | 1708 | 1702 | 0 |
+| Riverside01 | 1518 | 1518 | 0 |
+| DCC01（test） | 1148 | 919 | 223 |
+
+**SC 在 KAIST02 單序列：** 全部 0.898、同向 0.993、**反向 0.617**，跟 DCC01 的模式一樣：同向幾乎滿分，難的是反向。KAIST02 的單序列協定可以當一個有鑑別力的驗證集；代價是要把 KAIST02 移出訓練集。**待決定。**
+
+---
+
 ## 照順序做的 debug 步驟
 
 1. **拿一個 batch 訓練到 overfit**，loss 要接近 0。做不到就是資料管線或 loss 有 bug，不要往下走。
 2. **TensorBoard 同時記正、負樣本的平均距離**，兩條線要分開。只看 loss 可能被騙：兩邊一起縮小，loss 也會下降。
-3. **每個 epoch 在驗證集上算 R@1**，存最好的 checkpoint。
+3. **每個 epoch 在驗證集上算 R@1**，存最好的 checkpoint。前提是驗證集要分得出好壞，見上一節。
 
 ## 設計上的關鍵假設（來自第 2 階段）
 

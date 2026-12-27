@@ -107,3 +107,19 @@ def test_retrieve_finds_rotated_revisit():
     descs = np.stack([make_sc(s) for s in scenes] + [make_sc(rotz(scenes[2], 180))])
     ranked, score, shift = retrieve(descs, lambda i: np.arange(6) < i, num_candidates=3, top_n=5)
     assert ranked[5, 0] == 2 and shift[5] == 30 and score[5] < 0.02
+
+
+def test_cross_session_gt_and_separate_database():
+    from lc.evaluate import gt_cross_session
+    q_xy = np.array([[0.0, 0.0], [100.0, 0.0], [500.0, 0.0]])
+    q_yaw = np.radians([0.0, 180.0, 0.0])
+    db_xy = np.array([[1.0, 0.0], [102.0, 0.0], [50.0, 0.0]])
+    db_yaw = np.radians([0.0, 0.0, 0.0])
+    gt = gt_cross_session(q_xy, q_yaw, db_xy, db_yaw, true_dist=5.0)
+    assert gt["nn"].tolist() == [0, 1, -1]
+    assert gt["direction"].tolist() == [1, 2, 0]
+    ranked = np.array([[0], [2], [1]])            # query 1 retrieves the wrong frame
+    score = np.array([0.1, 0.2, 0.3])
+    res = evaluate(ranked, score, q_xy, gt, 5.0, db_xy=db_xy, k_1pct=1)
+    assert res["same"]["recall@1"] == 1.0 and res["reverse"]["recall@1"] == 0.0
+    assert res["all"]["n"] == 2

@@ -1,7 +1,11 @@
-"""Evaluate Scan Context on one sequence (single-sequence loop protocol).
+"""Evaluate Scan Context.
 
     python scripts/eval.py --seq DCC01 [--num-candidates 10] [--brute-force]
                            [--lidar-height 2.0] [--recompute]
+    python scripts/eval.py --query KAIST03 --database KAIST01 KAIST02   # cross-session (val)
+
+Single-sequence loop protocol by default; with --query/--database, queries from
+one drive retrieve from other drives of the same place (no time gap).
 
 Descriptors are cached at cache/<SEQ>/sc_<params>.npy (computed from the raw
 .bin listed in index.npz, NOT from the BEV: SC needs 80 m range, BEV is +-40 m).
@@ -22,7 +26,8 @@ import numpy as np
 from tqdm import tqdm
 
 from lc.config import load_config, resolve
-from lc.evaluate import evaluate, format_table, gt_revisits, db_mask_fn, wrap_deg, yaw_of
+from lc.evaluate import (db_mask_fn, evaluate, format_table, gt_cross_session, gt_revisits,
+                         wrap_deg, yaw_of)
 from lc.mulran import load_scan
 from lc.scan_context import make_sc, retrieve
 
@@ -44,6 +49,43 @@ def load_or_make_sc(seq_cache: Path, files, sc_kw: dict, recompute: bool, worker
     return descs
 
 
+def cross_session(args, cfg):
+    cache = resolve(cfg.data.cache)
+    sc_kw = dict(num_ring=20, num_sector=60, max_radius=80.0, lidar_height=args.lidar_height)
+
+    def merge(seqs):
+        xy, yaw, descs = [], [], []
+        for s in seqs:
+            index = np.load(cache / s / "index.npz")
+            xy.append(index["poses"][:, :2, 3])
+            yaw.append(yaw_of(index["poses"]))
+            descs.append(load_or_make_sc(cache / s, index["scan_files"], sc_kw, args.recompute,
+                                         cfg.preprocess.workers))
+        return np.concatenate(xy), np.concatenate(yaw), np.concatenate(descs)
+
+    q_xy, q_yaw, q_d = merge(args.query)
+    db_xy, db_yaw, db_d = merge(args.database)
+    M = len(db_d)
+    # one array [database; queries]: query rows may retrieve database rows only
+    allowed = np.arange(M + len(q_d)) < M
+    none = np.zeros_like(allowed)
+    top_n = max(1, int(np.ceil(0.01 * M)))
+    ranked, score, shift = retrieve(np.concatenate([db_d, q_d]), lambda i: allowed if i >= M else none,
+                                    args.num_candidates, top_n=top_n, brute_force=args.brute_force)
+    ranked, score = ranked[M:], score[M:]
+    gt = gt_cross_session(q_xy, q_yaw, db_xy, db_yaw, args.true_dist)
+    res = evaluate(ranked, score, q_xy, gt, args.true_dist, db_xy=db_xy, k_1pct=top_n)
+    mode = "brute" if args.brute_force else f"rk{args.num_candidates}"
+    print(f"Scan Context cross-session {args.query} -> {args.database}, {mode}, lidar_height {args.lidar_height}")
+    print(format_table(res))
+    run = resolve("runs") / f"sc_{'+'.join(args.query)}_to_{'+'.join(args.database)}_{mode}_h{args.lidar_height}"
+    run.mkdir(parents=True, exist_ok=True)
+    summary = {k: ({kk: vv for kk, vv in v.items() if kk != "pr"} if isinstance(v, dict) else v)
+               for k, v in res.items()}
+    (run / "metrics.json").write_text(json.dumps({"args": vars(args), **summary}, indent=2))
+    print(f"saved {run}")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--config", default="configs/base.yaml")
@@ -54,9 +96,13 @@ def main():
     ap.add_argument("--min-gap", type=float, default=30.0)
     ap.add_argument("--true-dist", type=float, default=5.0)
     ap.add_argument("--recompute", action="store_true")
+    ap.add_argument("--query", nargs="*", help="cross-session: query sequences")
+    ap.add_argument("--database", nargs="*", help="cross-session: database sequences")
     args = ap.parse_args()
 
     cfg = load_config(args.config)
+    if args.query:
+        return cross_session(args, cfg)
     seq_cache = resolve(cfg.data.cache) / args.seq
     index = np.load(seq_cache / "index.npz")
     ts, poses = index["timestamps"], index["poses"]          # poses = T_world_lidar

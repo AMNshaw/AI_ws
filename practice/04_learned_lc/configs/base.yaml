@@ -35,3 +35,27 @@ labels:
 
 preprocess:
   workers: 8
+
+model:
+  dim: 256                     # embedding length
+  pretrained: true             # ImageNet ResNet18 weights
+  gem_p: 3.0                   # initial GeM p (learned)
+
+train:
+  P: 16                        # places per batch
+  K: 4                         # frames per place -> batch 64
+  use_same_pass: false         # allow temporally adjacent frames as positives
+  margin: 0.2
+  epochs: 30
+  lr_backbone: 1.0e-4
+  lr_head: 1.0e-3
+  weight_decay: 1.0e-4
+  amp: true
+  workers: 8
+  seed: 0
+  log_every: 20                # steps between TensorBoard scalars
+
+val:
+  query: [KAIST03]             # cross-session: unseen drive of a seen place
+  database: [KAIST01, KAIST02]
+  true_dist: 5.0
