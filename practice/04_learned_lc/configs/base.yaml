@@ -17,8 +17,8 @@ extrinsic:
   base_lidar_rpy_deg: [0.0001, 0.0003, 179.6654]  # roll, pitch, yaw
 
 splits:
-  train: [KAIST01, KAIST02, Riverside01]   # Riverside02/03 not downloaded yet
-  val: [KAIST03]               # seen place, unseen drive: queries KAIST01/02 as database
+  train: [KAIST01, KAIST03, Riverside01]   # Riverside02/03 not downloaded yet
+  val: [KAIST02]               # its own loops (366 reverse revisits); KAIST03 cross-session was saturated
   test: [DCC01]                # never train or tune on these; add DCC02/03 when downloaded
 
 keyframe:
@@ -56,6 +56,11 @@ train:
   log_every: 20                # steps between TensorBoard scalars
 
 val:
-  query: [KAIST03]             # cross-session: unseen drive of a seen place
-  database: [KAIST01, KAIST02]
+  # Primary (selects best.pt): single-sequence loops of an unseen drive, same
+  # protocol as the DCC01 test. KAIST02 has 366 reverse revisits; SC gets 0.617 there.
+  single: KAIST02
+  min_gap_s: 30.0
+  # Reference only: cross-session retrieval of the same drive (near-saturated, SC ~0.99).
+  cross_query: [KAIST02]
+  cross_database: [KAIST01, KAIST03]
   true_dist: 5.0

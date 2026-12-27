@@ -4,10 +4,10 @@
 
 | # | 日期 | 方法 / 改動 | Config | Val R@1 | Val R@1% | Val F1max | 備註 |
 |---|---|---|---|---|---|---|---|
-| 0 | 2026-12-26 | Scan Context（baseline，20×60，80 m，ring key top-10） | — | 0.995 | 0.998 | 0.997 | Val = KAIST03→KAIST01/02，反向 0.989（n=87）；DCC01 數字見下方 |
-| — | 2026-12-27 | ResNet18+GeM（ImageNet 權重，**還沒訓練**） | base.yaml | 0.967 | 0.998 | 0.967 | 只是起點；這個驗證集太簡單，見 docs/stage3_first_model.md |
+| 0 | 2026-12-26 | Scan Context（baseline，20×60，80 m，ring key top-10） | — | 0.898 | 0.930 | 0.908 | 同向 0.993、**反向 0.617**（n=366）；跨 session（KAIST02→KAIST01/03）0.942 |
+| 1 | 2026-12-27 | ResNet18 + GeM + FC256，batch-hard，PK 16×4，30 epoch（`runs/first_model`，best = epoch 24） | base.yaml | 0.832 | 0.946 | 0.857 | 同向 0.985、**反向 0.380**；跨 session 0.916。放寬到 15 m 時反向 0.719 > SC 0.664 |
 
-**驗證集候選（還沒採用）：KAIST02 單序列**，SC：全部 0.898、同向 0.993、反向 0.617（n=366）。
+Val = **KAIST02 單序列**（協定同 DCC01 測試；1492 個回訪，反向 366）。原本的 KAIST03 跨 session 驗證集太簡單（SC 0.995、未訓練模型 0.967），已棄用。
 
 ## 最終測試（DCC，只跑一次）
 

@@ -8,7 +8,8 @@ Run with the torch venv and without ROS's PYTHONPATH:
     PYTHONPATH= ~/AI_ws/venv_dl/bin/python scripts/train.py ...
 
 Outputs in runs/<exp>/: config.yaml, tb/ (TensorBoard), metrics.jsonl (one line
-per epoch), last.pt, best.pt (best val Recall@1 over all revisits).
+per epoch), last.pt, best.pt (best val Recall@1 over all revisits of the
+single-sequence val drive).
 """
 from __future__ import annotations
 
@@ -28,8 +29,8 @@ from torch.utils.tensorboard import SummaryWriter
 
 from lc.config import load_config, resolve
 from lc.dataset import BevDataset, LabelPool, PKSampler
-from lc.evaluate import evaluate, format_table, gt_cross_session
-from lc.infer import embed_files, knn, load_seq
+from lc.evaluate import evaluate, format_table, gt_cross_session, gt_revisits
+from lc.infer import embed_files, knn, load_seq, time_gap_mask
 from lc.loss import batch_hard_triplet, gt_masks
 from lc.model import PlaceNet
 
@@ -57,6 +58,22 @@ class CrossSessionVal:
         ranked, score = knn(eq, ed, top_n=self.k_1pct)
         return evaluate(ranked, score, self.q["xy"], self.gt, self.true_dist,
                         db_xy=self.db["xy"], k_1pct=self.k_1pct)
+
+
+class SingleSeqVal:
+    """Loops inside one unseen drive (same protocol as the DCC01 test): query i
+    retrieves frames of the same drive recorded >= min_gap_s earlier."""
+
+    def __init__(self, cache: Path, seq: str, true_dist: float, min_gap_s: float):
+        self.d, self.true_dist = load_seq(cache, seq), true_dist
+        self.gt = gt_revisits(self.d["xy"], self.d["yaw"], self.d["timestamps"], true_dist, min_gap_s)
+        self.mask = time_gap_mask(self.d["timestamps"], min_gap_s)
+        self.k_1pct = max(1, int(np.ceil(0.01 * len(self.d["xy"]))))
+
+    def __call__(self, model, workers: int, amp: bool) -> dict:
+        e = embed_files(model, self.d["files"], workers=workers, amp=amp)
+        ranked, score = knn(e, e, top_n=self.k_1pct, mask=self.mask)
+        return evaluate(ranked, score, self.d["xy"], self.gt, self.true_dist, k_1pct=self.k_1pct)
 
 
 def scalars(res: dict) -> dict:
@@ -141,15 +158,25 @@ def main():
         tb.close()
         return
 
-    val = CrossSessionVal(cache, cfg.val.query, cfg.val.database, cfg.val.true_dist)
-    print(f"val: {len(val.q['xy'])} queries {cfg.val.query} -> {len(val.db['xy'])} database "
-          f"{cfg.val.database}; revisits {int(val.gt['is_revisit'].sum())} "
-          f"(same {int((val.gt['direction'] == 1).sum())}, reverse {int((val.gt['direction'] == 2).sum())})")
+    val = SingleSeqVal(cache, cfg.val.single, cfg.val.true_dist, cfg.val.min_gap_s)
+    xval = CrossSessionVal(cache, cfg.val.cross_query, cfg.val.cross_database, cfg.val.true_dist)
+    for name, v in (("val", val), ("val_cross", xval)):
+        g = v.gt
+        print(f"{name}: revisits {int(g['is_revisit'].sum())} (same {int((g['direction'] == 1).sum())}, "
+              f"reverse {int((g['direction'] == 2).sum())})")
 
-    res = val(model, cfg.train.workers, cfg.train.amp)          # epoch 0 = before training
-    print("epoch 0 (untrained)\n" + format_table(res))
-    for k, v in scalars(res).items():
-        tb.add_scalar(f"val/{k}", v, 0)
+    def validate(epoch):
+        res = val(model, cfg.train.workers, cfg.train.amp)
+        xres = xval(model, cfg.train.workers, cfg.train.amp)
+        for k, v in scalars(res).items():
+            tb.add_scalar(f"val/{k}", v, epoch)
+        for k, v in scalars(xres).items():
+            tb.add_scalar(f"val_cross/{k}", v, epoch)
+        return res, xres
+
+    res, xres = validate(0)                                      # epoch 0 = before training
+    print(f"epoch 0 (untrained), val {cfg.val.single} single-sequence\n" + format_table(res))
+    print(f"val_cross {cfg.val.cross_query} -> {cfg.val.cross_database}\n" + format_table(xres))
     best, step = res["all"]["recall@1"], 0
     log = open(run / "metrics.jsonl", "a")
 
@@ -167,10 +194,8 @@ def main():
             if args.max_steps and step >= args.max_steps:
                 break
         t_train = time.time() - t0
-        res = val(model, cfg.train.workers, cfg.train.amp)
+        res, xres = validate(epoch)
         t_val = time.time() - t0 - t_train
-        for k, v in scalars(res).items():
-            tb.add_scalar(f"val/{k}", v, epoch)
         mean = {k: float(np.nanmean([a[k] for a in acc])) for k in acc[0]}
         r1 = res["all"]["recall@1"]
         ckpt = {"model": model.state_dict(), "epoch": epoch, "step": step, "config": cfg._raw}
@@ -179,15 +204,17 @@ def main():
             best = r1
             torch.save(ckpt, run / "best.pt")
         log.write(json.dumps({"epoch": epoch, "step": step, "train": mean, "val": scalars(res),
+                              "val_cross": scalars(xres),
                               "t_train_s": t_train, "t_val_s": t_val}) + "\n")
         log.flush()
         print(f"epoch {epoch:3d}  loss {mean['loss']:.4f}  d_pos {mean['d_pos_mean']:.3f}  "
               f"d_neg {mean['d_neg_mean']:.3f}  p {mean['gem_p']:.2f}  | val R@1 all {r1:.3f}  "
               f"same {res['same']['recall@1']:.3f}  reverse {res['reverse']['recall@1']:.3f}  "
-              f"| best {best:.3f}  ({t_train:.0f}s + {t_val:.0f}s)")
+              f"| cross {xres['all']['recall@1']:.3f}  | best {best:.3f}  ({t_train:.0f}s + {t_val:.0f}s)")
         if args.max_steps and step >= args.max_steps:
-            print(format_table(res))
             break
+    print(f"last epoch, val {cfg.val.single} single-sequence\n" + format_table(res))
+    print(f"val_cross\n" + format_table(xres))
     tb.close()
 
 
