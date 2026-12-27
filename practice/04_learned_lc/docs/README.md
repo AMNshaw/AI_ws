@@ -7,7 +7,7 @@
 | 0 環境 | —（venv：`~/AI_ws/venv_dl`，cu121） | 完成 |
 | 1 資料管線 | [stage1_data_pipeline.md](stage1_data_pipeline.md) | 完成；DCC01、KAIST01/02、Riverside01 已快取 |
 | 2 評估與 baseline | [stage2_eval_baseline.md](stage2_eval_baseline.md) | 完成；SC DCC01 R@1 0.866（反向 0.381） |
-| 3 第一個模型 | `stage3_first_model.md`（之後新增） | 還沒開始；需要驗證集（KAIST03） |
+| 3 第一個模型 | [stage3_first_model.md](stage3_first_model.md) | 設計中：pipeline 圖已畫，程式還沒寫；驗證集暫定 KAIST02 |
 | 4 實驗迭代 | `stage4_experiments.md`（之後新增） | — |
 | 5 接回 SLAM | `stage5_slam_integration.md`（之後新增） | 選做 |
 
