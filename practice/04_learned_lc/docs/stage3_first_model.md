@@ -2,7 +2,7 @@
 
 > 對應 ROADMAP 第 3 階段。上一階段：[第 2 階段：評估與 baseline](stage2_eval_baseline.md)，下一階段：第 4 階段（實驗迭代）。
 
-**狀態：設計中，程式還沒寫。** 下面的 pipeline 是預計的架構；標「待寫」的是要新增的檔案。
+**狀態：進行中。** `lc/dataset.py`、`lc/loss.py`、`lc/model.py` 已寫好，並用真實資料驗證（見「已完成的部分」）；`scripts/train.py` 還沒寫。
 
 ---
 
@@ -21,7 +21,7 @@ flowchart TB
         PRE --> LAB
     end
 
-    subgraph S3["第 3 階段（待寫）"]
+    subgraph S3["第 3 階段（進行中）"]
         DS["lc/dataset.py<br/>讀 BEV + PK sampler"]
         MODEL["lc/model.py<br/>ResNet18 + GeM + FC"]
         LOSS["lc/loss.py<br/>batch-hard triplet"]
@@ -80,7 +80,13 @@ flowchart TB
     F --> I
 ```
 
-同一組的 K 幀互為 positive，不同組的互為 negative。PK sampler 保證 batch 裡一定找得到 positive，batch-hard 才有東西可以挑。
+**sampler 只負責選資料，不給 label。** PK sampler 保證每個 anchor 在 batch 裡有 K−1 個 positive，batch-hard 才有東西可以挑。label 是 loss 用 64 × 64 的 GT 距離當場算的：< 10 m 是 positive、> 25 m 是 negative、中間忽略。分組資訊完全不用。
+
+不能用「同組就是 positive」：同一個 anchor 的兩個 positive 可能在它的兩邊，彼此相距最多 20 m。實例（KAIST01 + KAIST02）：A2、A3 離 anchor 9.6 m、7.7 m，彼此卻相距 17.3 m，落在忽略區。
+
+64 幀在 loss 裡**輪流當 anchor**，sampler 挑的「anchor」到了 loss 沒有特殊地位。模型本身也不知道誰是 anchor：每張 BEV 各自經過同一個模型，`xy` 只送進 loss。
+
+這是 **metric learning**，不是分類：模型輸出向量，不是類別機率，所以遇到沒去過的地點（DCC01）也能比。
 
 ### 每個 epoch 結束：驗證與存檔
 
@@ -99,15 +105,67 @@ flowchart LR
 
 ---
 
-## 資料切分（暫定）
+## 資料切分
 
-| 用途 | 序列 | 狀態 |
-|---|---|---|
-| Train | KAIST01、Riverside01 | BEV 已快取 |
-| Val | **KAIST02**（暫代 KAIST03）：用 KAIST02 查 KAIST01，做跨 session 配對 | BEV 已快取；KAIST03 下載後再換回來 |
-| Test | DCC01（之後加 DCC02/03） | 只在第 4 階段結束時跑一次 |
+| 用途 | 序列 | 幀數 | labels |
+|---|---|---|---|
+| Train | KAIST01、KAIST02、Riverside01 | 9648 | `train_KAIST`（6619）、`train_Riverside`（3029） |
+| Val | **KAIST03**：看過的地點、沒看過的那次錄製；用 KAIST03 查 KAIST01/02 | 3481 | `val_KAIST`（KAIST01–03 合併，10100） |
+| Test | DCC01（之後加 DCC02/03） | 2453 | 只在第 4 階段結束時跑一次 |
 
-KAIST03 在 ROADMAP 裡的角色是「看過的地點、沒看過的那一次錄製」，KAIST02 可以暫時扮演同樣的角色。代價是訓練資料少了約 3300 幀。
+- **Riverside01 沒有跨序列的正樣本**（Riverside02/03 還沒下載），只能用同一趟裡相隔 ≥ 30 秒的回訪。
+- 所有序列共用 UTM 座標，KAIST 和 Riverside 最近 29 m、沒有 < 25 m 的配對，所以合併後直接用 GT 距離當 label，不需要另外的地點 ID。
+
+---
+
+## PK sampler 怎麼選（`lc/dataset.py`）
+
+每個 epoch：
+
+1. **合格 anchor**：至少有 K−1 = 3 個「好的」正樣本，也就是其他序列的，或同序列但相隔 ≥ 30 秒的。9648 幀裡有 9358 幀合格。
+2. **打亂後依序貪婪地收**：跟這個 batch 已收的 anchor 都 > 25 m 才收，用 `nonneg` 列表查表；太近的留給之後的 batch。
+3. **每個 anchor 補 3 個正樣本**：其他序列 → 同序列 ≥ 30 秒；預設不用同一趟的前後幀。
+
+batch 大小 64 = P × K = 16 × 4：
+- K = 4：好的正樣本有限，K 太大會被迫用前後幀。
+- P = 16：每個 anchor 有 60 個 negative 可以挑。
+- 這是行人重識別最常見的 PK 設定。
+
+anchor 兩兩 > 25 m，正樣本離 anchor < 10 m，所以只要 25 > 2 × 10，同一幀不可能在一個 batch 出現兩次。
+
+**實測（train，seed 0，一個 epoch）：**
+
+| 項目 | 結果 |
+|---|---|
+| batch 數 / epoch | 584 |
+| anchor 兩兩最小距離 | 25.0 m（> 25 m，因為 `nonneg` 含 25 m 整） |
+| 正樣本離 anchor | 最大 10.0 m、中位數 5.5 m |
+| 正樣本種類 | 跨序列 68.7%、同序列回訪 31.3%、前後幀 0% |
+| 同一 batch 重複幀 | 0 |
+| Riverside 佔 anchor 比例 | 31.3%（佔資料 31.4%，沒有偏） |
+| 每列標籤（共 63 個其他幀） | positive 2.60、negative 59.92、忽略 0.48 |
+| DataLoader（6 workers） | 0.11 s / batch |
+
+每列 positive 平均 2.60 < 3：同組裡有些配對落在忽略區（上面 A2–A3 的情況）。
+
+---
+
+## 已完成的部分
+
+| 檔案 | 內容 |
+|---|---|
+| `lc/dataset.py` | `LabelPool` 合併多個 labels 檔並平移 CSR 編號；`BevDataset` 回傳 `bev` (3,200,200) float32、`xy` (2,) **float64**、`index`、`seq_id`；`PKSampler` |
+| `lc/loss.py` | `gt_masks`（GT 距離 → positive / negative mask，要求 float64）；`batch_hard_triplet`（margin 0.2，在 fp32 算，回傳 TensorBoard 要的平均距離） |
+| `lc/model.py` | `GeM`（p 可學，在 fp32 算）；`PlaceNet`：ResNet18 → GeM → FC 512→256 → L2；`param_groups` 分 backbone / head 學習率 |
+| `tests/test_stage3.py` | GT mask 的忽略區、手算例子 0.9 / 0.7 → 0.4、梯度有限、GeM 介於平均和最大之間、輸出形狀和長度、真實 labels 上的 sampler 性質 |
+
+**模型實測（RTX 3070 Ti，batch 64，AMP，隨機初始化）：** 一個訓練 step 0.036 s，GPU 記憶體峰值 **0.81 GB**（先前估 2–3 GB，實際小很多），參數 11.3 M。
+
+**踩到的坑：**
+- **嵌入距離不用 `torch.cdist`**，改寫成 `sqrt(clamp(2 − 2cos))`。對角線距離是 0，sqrt 在 0 的斜率是無限大，clamp 之後梯度才有限。
+- **GeM 的 x^p 會溢位**：AMP 的 fp16 很快就爆，所以先轉 fp32；但 fp32 也有上限，9⁵⁰ ≈ 5e47 已經超過 3.4e38。p 正常會停在 3 左右，TensorBoard 要記 p。
+- **測試要清掉 ROS 的 PYTHONPATH**：`PYTHONPATH= ~/AI_ws/venv_dl/bin/python -m pytest`，否則 launch_testing 的 pytest plugin 會載入失敗。
+- **ImageNet 預訓練權重還沒下載**（`resnet18-f37072fd.pth`，約 45 MB），目前只用隨機初始化驗證過。
 
 ---
 
