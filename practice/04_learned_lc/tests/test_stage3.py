@@ -101,3 +101,22 @@ def test_pk_sampler_on_real_labels():
                     abs(int(pool.timestamps[p]) - int(pool.timestamps[a])) >= 30 * 10**9
     s.set_epoch(1)
     assert list(s)[0] != batches[0]
+
+
+@pytest.mark.skipif(not (CACHE / "labels" / "train_KAIST_p5_n10.npz").exists(),
+                    reason="needs build_labels --config configs/exp2_precise.yaml")
+def test_pk_sampler_pairs_hard_negatives():
+    from lc.dataset import LabelPool, PKSampler
+    from lc.loss import gt_masks
+    pool = LabelPool(CACHE, ["train_KAIST_p5_n10"])
+    s = PKSampler(pool, P=16, K=4, seed=2, pair_dist=(20.0, 35.0))
+    for b in list(s)[:50]:
+        assert len(b) == 64 and len(set(b)) == 64
+        xy = pool.xy[np.array(b)]
+        a = xy[::4]
+        d_pair = np.linalg.norm(a[0::2] - a[1::2], axis=1)
+        assert ((d_pair >= 20.0) & (d_pair <= 35.0)).all()
+        pos, neg = gt_masks(torch.from_numpy(xy), 5.0, 10.0)
+        g = np.arange(64) // 4
+        partner = (g[:, None] // 2 == g[None] // 2) & (g[:, None] != g[None])
+        assert neg.numpy()[partner].all()        # partner group: all negatives, none ignored

@@ -119,14 +119,17 @@ def main():
     cache = resolve(cfg.data.cache)
 
     # data: one label file per place of the train split (built by build_labels.py)
-    names = sorted({f"train_{place_of(s)}" for s in cfg.splits.train})
+    suffix = getattr(cfg.labels, "suffix", "") or ""
+    names = sorted({f"train_{place_of(s)}{suffix}" for s in cfg.splits.train})
     pool = LabelPool(cache, names)
+    pair = getattr(cfg.train, "pair_dist", None)
     sampler = PKSampler(pool, cfg.train.P, cfg.train.K, seed=cfg.train.seed,
-                        use_same_pass=cfg.train.use_same_pass)
+                        use_same_pass=cfg.train.use_same_pass,
+                        pair_dist=tuple(pair) if pair else None)
     loader = DataLoader(BevDataset(cache, pool), batch_sampler=sampler, num_workers=cfg.train.workers,
                         pin_memory=True, persistent_workers=True)
     print(f"train: {len(pool)} frames from {pool.seqs}, {len(sampler.eligible)} eligible anchors, "
-          f"{len(sampler)} batches/epoch of {cfg.train.P}x{cfg.train.K}")
+          f"{len(sampler)} batches/epoch of {cfg.train.P}x{cfg.train.K}, labels {names}, pairs {pair}")
 
     model = PlaceNet(dim=cfg.model.dim, pretrained=cfg.model.pretrained, gem_p=cfg.model.gem_p).to(device)
     opt = torch.optim.AdamW(model.param_groups(cfg.train.lr_backbone, cfg.train.lr_head),

@@ -104,17 +104,37 @@ class PKSampler(Sampler):
          lists, no distance computation); skipped frames wait for a later batch.
       3. each anchor gets K-1 positives, best tier first, random within a tier.
     Anchors are > neg_dist apart, so a positive (< pos_dist from its anchor)
-    can never be picked twice in one batch as long as neg_dist > 2 * pos_dist.
+    can never be picked twice in one batch as long as neg_dist >= 2 * pos_dist.
+
+    pair_dist=(lo, hi): hard negatives. Every accepted anchor A brings a partner
+    anchor A' that is lo-hi m away (same road), so the batch holds P/2 pairs of
+    nearby places. Random places are almost never 10-40 m apart (0.8% of
+    cross-group pairs), so without this the model never has to separate a
+    frame 13 m away. With lo >= neg_dist + 2 * pos_dist every frame of A's group
+    is a negative of every frame of A''s group (none falls in the ignore zone).
     """
 
     def __init__(self, pool: LabelPool, P: int = 16, K: int = 4, min_gap_s: float = 30.0,
-                 seed: int = 0, use_same_pass: bool = False):
+                 seed: int = 0, use_same_pass: bool = False,
+                 pair_dist: tuple[float, float] | None = None):
         self.pool, self.P, self.K = pool, P, K
         self.min_gap_s, self.seed, self.epoch = min_gap_s, seed, 0
         self.use_same_pass = use_same_pass
         self.tiers = [pool.positive_tiers(i, min_gap_s) for i in range(len(pool))]
         good = np.array([len(t[0]) + len(t[1]) for t in self.tiers])
         self.eligible = np.flatnonzero(good >= K - 1)
+        self.pair_dist = pair_dist
+        if pair_dist is not None:
+            from scipy.spatial import cKDTree
+            lo, hi = pair_dist
+            is_elig = np.zeros(len(pool), dtype=bool)
+            is_elig[self.eligible] = True
+            tree = cKDTree(pool.xy)
+            self.partners = []           # per frame: eligible frames lo..hi m away
+            for i, row in enumerate(tree.query_ball_point(pool.xy, r=hi)):
+                row = np.asarray(row, dtype=np.int64)
+                d = np.linalg.norm(pool.xy[row] - pool.xy[i], axis=1)
+                self.partners.append(row[(d >= lo) & is_elig[row]])
 
     def set_epoch(self, epoch: int):
         self.epoch = epoch
@@ -136,13 +156,22 @@ class PKSampler(Sampler):
         rng = np.random.default_rng((self.seed, self.epoch))
         pending = list(rng.permutation(self.eligible))
         blocked = np.zeros(len(self.pool), dtype=bool)
+        used = np.zeros(len(self.pool), dtype=bool)      # partners taken this epoch
         for _ in range(len(self)):
             anchors, keep = [], []
             for a in pending:
-                if len(anchors) < self.P and not blocked[a]:
+                if len(anchors) < self.P and not blocked[a] and not used[a]:
                     anchors.append(a)
                     blocked[self.pool.non_negatives(a)] = True
-                else:
+                    if self.pair_dist is not None and len(anchors) < self.P:
+                        c = self.partners[a]
+                        c = c[~blocked[c] & ~used[c]]
+                        if len(c):
+                            b = int(rng.choice(c))
+                            anchors.append(b)
+                            used[b] = True
+                            blocked[self.pool.non_negatives(b)] = True
+                elif not used[a]:
                     keep.append(a)
             for a in anchors:                       # unblock for the next batch
                 blocked[self.pool.non_negatives(a)] = False

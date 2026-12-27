@@ -4,7 +4,8 @@
     python scripts/build_labels.py --seqs DCC01 --name DCC_sanity
 
 Output: cache/labels/<name>.npz (format: lc/labels.py). Default names are
-train_<PLACE>, e.g. train_KAIST pools KAIST01 + KAIST02. Run preprocess first.
+train_<PLACE><labels.suffix>, e.g. train_KAIST pools the KAIST train drives.
+Run preprocess first.
 """
 from __future__ import annotations
 
@@ -22,6 +23,12 @@ from lc.labels import build_pool_labels
 
 def place_of(seq: str) -> str:
     return seq.rstrip("0123456789")
+
+
+def label_suffix(cfg) -> str:
+    """"" for the base thresholds, else e.g. "_p5_n10", so experiments with other
+    thresholds do not overwrite the base label files."""
+    return getattr(cfg.labels, "suffix", "") or ""
 
 
 def summarize(name: str, lab: dict):
@@ -54,7 +61,7 @@ def main():
     else:
         pools = {}
         for s in cfg.splits.train:
-            pools.setdefault(f"train_{place_of(s)}", []).append(s)
+            pools.setdefault(f"train_{place_of(s)}{label_suffix(cfg)}", []).append(s)
 
     (cache / "labels").mkdir(parents=True, exist_ok=True)
     for name, seqs in pools.items():
