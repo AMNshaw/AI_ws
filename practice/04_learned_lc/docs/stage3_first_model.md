@@ -165,7 +165,18 @@ anchor 兩兩 > 25 m，正樣本離 anchor < 10 m，所以只要 25 > 2 × 10，
 - **嵌入距離不用 `torch.cdist`**，改寫成 `sqrt(clamp(2 − 2cos))`。對角線距離是 0，sqrt 在 0 的斜率是無限大，clamp 之後梯度才有限。
 - **GeM 的 x^p 會溢位**：AMP 的 fp16 很快就爆，所以先轉 fp32；但 fp32 也有上限，9⁵⁰ ≈ 5e47 已經超過 3.4e38。p 正常會停在 3 左右，TensorBoard 要記 p。
 - **測試要清掉 ROS 的 PYTHONPATH**：`PYTHONPATH= ~/AI_ws/venv_dl/bin/python -m pytest`，否則 launch_testing 的 pytest plugin 會載入失敗。
-- **ImageNet 預訓練權重還沒下載**（`resnet18-f37072fd.pth`，約 45 MB），目前只用隨機初始化驗證過。
+- **ImageNet 權重**：`resnet18-f37072fd.pth`（45 MB，SHA256 開頭與檔名一致）在 `~/.cache/torch/hub/checkpoints/`。已確認第一層是 RGB 濾波器的平均，其他層原樣複製。
+
+**還沒訓練時的起點（train 前 10 個 batch，eval 模式）：**
+
+| 初始化 | loss | positive 平均距離 | negative 平均距離 | 最難 pos / 最難 neg |
+|---|---|---|---|---|
+| ImageNet 預訓練 | 0.189 | 0.320 | 0.510 | 0.363 / 0.377 |
+| 隨機 | 0.196 | 0.056 | 0.097 | 0.064 / 0.068 |
+
+- 預訓練的特徵**還沒訓練就已經分得出遠近**：平均來說 positive 0.32 < negative 0.51。
+- 隨機初始化的 64 個向量幾乎擠在同一點，距離都 < 0.1。
+- 兩者 loss 差不多（約 0.19 ≈ margin 0.2），因為**最難的**配對兩邊都幾乎一樣近。只看 loss 看不出差別，所以 TensorBoard 要同時記平均距離。
 
 ---
 
