@@ -218,7 +218,7 @@ def main():
     rng = np.random.default_rng(args.seed)
 
     if args.mode == "traj":
-        seqs = args.seqs or list(dict.fromkeys(cfg.splits.train + cfg.splits.val + cfg.splits.test))
+        seqs = args.seqs or list(dict.fromkeys(cfg.splits.train + cfg.splits.val + list(getattr(cfg.splits, "dev", [])) + cfg.splits.test))
         plot_traj(cfg, seqs, args.source)
     elif args.mode == "map":
         if args.seq is None:

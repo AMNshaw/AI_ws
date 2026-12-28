@@ -19,7 +19,9 @@ extrinsic:
 splits:
   train: [KAIST01, KAIST03, Riverside01]   # Riverside02/03 not downloaded yet
   val: [KAIST02]               # its own loops (366 reverse revisits); KAIST03 cross-session was saturated
-  test: [DCC01]                # never train or tune on these; add DCC02/03 when downloaded
+  dev: [DCC01]                 # unseen place, used for decisions since 2026-12-29 (was the test set;
+                               # its result was looked at and probes used its ground truth)
+  test: [DCC02]                # new untouched test drive, not downloaded yet; same place as DCC01
 
 keyframe:
   min_dist: 1.5                # m between kept frames
@@ -63,4 +65,6 @@ val:
   # Reference only: cross-session retrieval of the same drive (near-saturated, SC ~0.99).
   cross_query: [KAIST02]
   cross_database: [KAIST01, KAIST03]
+  # Val B (reported, does not pick best.pt): loops of a place never trained on.
+  single_unseen: DCC01
   true_dist: 5.0

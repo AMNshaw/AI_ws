@@ -187,23 +187,34 @@ def main():
 
     val = SingleSeqVal(cache, cfg.val.single, cfg.val.true_dist, cfg.val.min_gap_s)
     xval = CrossSessionVal(cache, cfg.val.cross_query, cfg.val.cross_database, cfg.val.true_dist)
-    for name, v in (("val", val), ("val_cross", xval)):
+    # Val B: loops of a place the training set never saw (DCC01, a development set
+    # since its test result was looked at). Reported only; best.pt still follows val A,
+    # so checkpoint picking does not lean on the unseen place too.
+    unseen = getattr(cfg.val, "single_unseen", None)
+    uval = SingleSeqVal(cache, unseen, cfg.val.true_dist, cfg.val.min_gap_s) if unseen else None
+    vals = [("val", val), ("val_cross", xval)] + ([("val_unseen", uval)] if uval else [])
+    for name, v in vals:
         g = v.gt
         print(f"{name}: revisits {int(g['is_revisit'].sum())} (same {int((g['direction'] == 1).sum())}, "
               f"reverse {int((g['direction'] == 2).sum())})")
 
     def validate(epoch):
-        res = val(model, cfg.train.workers, cfg.train.amp)
-        xres = xval(model, cfg.train.workers, cfg.train.amp)
-        for k, v in scalars(res).items():
-            tb.add_scalar(f"val/{k}", v, epoch)
-        for k, v in scalars(xres).items():
-            tb.add_scalar(f"val_cross/{k}", v, epoch)
-        return res, xres
+        out = {}
+        for name, v in vals:
+            out[name] = v(model, cfg.train.workers, cfg.train.amp)
+            for k, x in scalars(out[name]).items():
+                tb.add_scalar(f"{name}/{k}", x, epoch)
+        return out
 
-    res, xres = validate(0)                                      # epoch 0 = before training
-    print(f"epoch 0 (untrained), val {cfg.val.single} single-sequence\n" + format_table(res))
-    print(f"val_cross {cfg.val.cross_query} -> {cfg.val.cross_database}\n" + format_table(xres))
+    def print_tables(head):
+        print(f"{head}, val {cfg.val.single} single-sequence\n" + format_table(allres["val"]))
+        print(f"val_cross {cfg.val.cross_query} -> {cfg.val.cross_database}\n" + format_table(allres["val_cross"]))
+        if uval:
+            print(f"val_unseen {unseen} single-sequence\n" + format_table(allres["val_unseen"]))
+
+    allres = validate(0)                                         # epoch 0 = before training
+    res = allres["val"]
+    print_tables("epoch 0 (untrained)")
     best, step = res["all"]["recall@1"], 0
     log = open(run / "metrics.jsonl", "a")
 
@@ -223,7 +234,8 @@ def main():
             if args.max_steps and step >= args.max_steps:
                 break
         t_train = time.time() - t0
-        res, xres = validate(epoch)
+        allres = validate(epoch)
+        res, xres = allres["val"], allres["val_cross"]
         t_val = time.time() - t0 - t_train
         mean = {k: float(np.nanmean([a[k] for a in acc])) for k in acc[0]}
         r1 = res["all"]["recall@1"]
@@ -233,17 +245,19 @@ def main():
             best = r1
             torch.save(ckpt, run / "best.pt")
         log.write(json.dumps({"epoch": epoch, "step": step, "train": mean, "val": scalars(res),
-                              "val_cross": scalars(xres),
+                              **{n: scalars(r) for n, r in allres.items() if n != "val"},
                               "t_train_s": t_train, "t_val_s": t_val}) + "\n")
         log.flush()
         print(f"epoch {epoch:3d}  lr {opt.param_groups[0]['lr']:.2e}  loss {mean['loss']:.4f}  d_pos {mean['d_pos_mean']:.3f}  "
               f"d_neg {mean['d_neg_mean']:.3f}  p {mean['gem_p']:.2f}  | val R@1 all {r1:.3f}  "
               f"same {res['same']['recall@1']:.3f}  reverse {res['reverse']['recall@1']:.3f}  "
-              f"| cross {xres['all']['recall@1']:.3f}  | best {best:.3f}  ({t_train:.0f}s + {t_val:.0f}s)")
+              f"| cross {xres['all']['recall@1']:.3f}"
+              + (f"  | unseen {allres['val_unseen']['all']['recall@1']:.3f} "
+                 f"rev {allres['val_unseen']['reverse']['recall@1']:.3f}" if uval else "")
+              + f"  | best {best:.3f}  ({t_train:.0f}s + {t_val:.0f}s)")
         if args.max_steps and step >= args.max_steps:
             break
-    print(f"last epoch, val {cfg.val.single} single-sequence\n" + format_table(res))
-    print(f"val_cross\n" + format_table(xres))
+    print_tables("last epoch")
     tb.close()
 
 

@@ -78,7 +78,7 @@ def main():
 
     cfg = load_config(args.config)
     root, cache = resolve(cfg.data.root), resolve(cfg.data.cache)
-    seqs = args.seqs or list(dict.fromkeys(cfg.splits.train + cfg.splits.val + cfg.splits.test))
+    seqs = args.seqs or list(dict.fromkeys(cfg.splits.train + cfg.splits.val + list(getattr(cfg.splits, "dev", [])) + cfg.splits.test))
 
     for seq in seqs:
         out_dir = cache / seq

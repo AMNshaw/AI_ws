@@ -67,12 +67,14 @@ def main():
     print(f"data root: {root}")
 
     all_ok = True
-    for split in ("train", "val", "test"):
+    for split in ("train", "val", "dev", "test"):
         print(f"[{split}]")
-        for seq in getattr(cfg.splits, split):
+        for seq in getattr(cfg.splits, split, []):
             all_ok &= check_sequence(root / seq, cfg)
     train, val, test = map(set, (cfg.splits.train, cfg.splits.val, cfg.splits.test))
-    for a, b, msg in [(test, train | val, "test also in train/val"), (val, train, "val also in train")]:
+    dev = set(getattr(cfg.splits, "dev", []))
+    for a, b, msg in [(test, train | val | dev, "test also in train/val/dev"),
+                      (dev, train, "dev also in train"), (val, train, "val also in train")]:
         if a & b:
             print(f"ERROR: {msg}: {sorted(a & b)}")
             all_ok = False
