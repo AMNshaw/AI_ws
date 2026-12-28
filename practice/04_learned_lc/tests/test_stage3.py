@@ -120,3 +120,17 @@ def test_pk_sampler_pairs_hard_negatives():
         g = np.arange(64) // 4
         partner = (g[:, None] // 2 == g[None] // 2) & (g[:, None] != g[None])
         assert neg.numpy()[partner].all()        # partner group: all negatives, none ignored
+
+
+def test_random_rotate_matches_rot90_and_keeps_values():
+    import torch.nn.functional as F
+    from lc.augment import random_rotate
+    g = torch.Generator().manual_seed(0)
+    x = (torch.rand(1, 3, 20, 20, generator=g) > 0.7).float() * torch.rand(1, 3, 20, 20, generator=g)
+    th = torch.tensor([[[0.0, -1.0, 0.0], [1.0, 0.0, 0.0]]])          # the 90 deg case of random_rotate
+    y = F.grid_sample(x, F.affine_grid(th, list(x.shape), align_corners=False),
+                      mode="nearest", align_corners=False)
+    assert torch.equal(y, torch.rot90(x, 1, dims=(2, 3)))
+    out, deg = random_rotate(x.repeat(16, 1, 1, 1), generator=g)
+    assert out.shape == (16, 3, 20, 20) and deg.abs().max() <= 180
+    assert set(out.unique().tolist()) <= set(x.unique().tolist())      # nearest: no blended values

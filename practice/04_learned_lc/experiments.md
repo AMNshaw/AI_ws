@@ -8,6 +8,7 @@
 | 1 | 2026-12-27 | ResNet18 + GeM + FC256，batch-hard，PK 16×4，30 epoch（`runs/first_model`，best = epoch 24） | base.yaml | 0.832 | 0.946 | 0.857 | 同向 0.985、**反向 0.380**；跨 session 0.916。放寬到 15 m 時反向 0.719 > SC 0.664 |
 | 2 | 2026-12-27 | label 5 / 10 m + 成對 hard negative 20–35 m（`runs/exp2_precise`，best = epoch 25） | exp2_precise.yaml | 0.874 | 0.950 | 0.897 | 同向 0.996、**反向 0.511**；跨 session 0.936。後 10 epoch 平均：全部 0.859、反向 0.457（實驗 1：0.815 / 0.315） |
 | 2b | 2026-12-27 | 實驗 2，`pair_dist` 改成 10–20 m（`runs/exp2b_pair10`，best = epoch 29） | exp2b_pair10.yaml | 0.889 | 0.952 | 0.921 | 同向 0.999、**反向 0.563**；跨 session 0.945。後 10 epoch 平均：全部 0.877、反向 0.513。R@1%、F1max 已贏 SC |
+| 3 | 2026-12-28 | 實驗 2b + 隨機旋轉增強（`runs/exp3_rotate`，best = epoch 21） | exp3_rotate.yaml | **0.925** | 0.984 | 0.923 | 同向 0.997、**反向 0.705**（SC 0.617）；跨 session 0.961（反向 0.659，SC 0.729）。後 10 epoch 平均：全部 0.911、反向 0.647。**第一次全面贏 SC** |
 
 Val = **KAIST02 單序列**（協定同 DCC01 測試；1492 個回訪，反向 366）。原本的 KAIST03 跨 session 驗證集太簡單（SC 0.995、未訓練模型 0.967），已棄用。實驗分析見 [docs/stage4_experiments.md](docs/stage4_experiments.md)。
 

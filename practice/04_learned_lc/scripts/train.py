@@ -27,6 +27,7 @@ import yaml
 from torch.utils.data import DataLoader
 from torch.utils.tensorboard import SummaryWriter
 
+from lc.augment import random_rotate
 from lc.config import load_config, resolve
 from lc.dataset import BevDataset, LabelPool, PKSampler
 from lc.evaluate import evaluate, format_table, gt_cross_session, gt_revisits
@@ -86,6 +87,8 @@ def scalars(res: dict) -> dict:
 
 def train_step(model, opt, scaler, batch, cfg, device):
     bev = batch["bev"].to(device, non_blocking=True).float()
+    if getattr(cfg.train, "rotate", False):
+        bev, _ = random_rotate(bev)          # labels stay: same place, other heading
     pos, neg = gt_masks(batch["xy"].to(device), cfg.labels.pos_dist, cfg.labels.neg_dist)
     with torch.autocast("cuda", dtype=torch.float16, enabled=cfg.train.amp):
         emb = model(bev)
