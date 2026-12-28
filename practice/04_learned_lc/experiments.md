@@ -1,6 +1,6 @@
 # 實驗紀錄
 
-規則：一次只改一個變數；測試集（DCC）只在最後跑一次。
+規則：一次只改一個變數；測試集（DCC）只在最後跑一次。從實驗 4 起用 last epoch，並列後 10 個 epoch 的平均（只看 best epoch 會偏樂觀）。
 
 | # | 日期 | 方法 / 改動 | Config | Val R@1 | Val R@1% | Val F1max | 備註 |
 |---|---|---|---|---|---|---|---|
@@ -9,6 +9,7 @@
 | 2 | 2026-12-27 | label 5 / 10 m + 成對 hard negative 20–35 m（`runs/exp2_precise`，best = epoch 25） | exp2_precise.yaml | 0.874 | 0.950 | 0.897 | 同向 0.996、**反向 0.511**；跨 session 0.936。後 10 epoch 平均：全部 0.859、反向 0.457（實驗 1：0.815 / 0.315） |
 | 2b | 2026-12-27 | 實驗 2，`pair_dist` 改成 10–20 m（`runs/exp2b_pair10`，best = epoch 29） | exp2b_pair10.yaml | 0.889 | 0.952 | 0.921 | 同向 0.999、**反向 0.563**；跨 session 0.945。後 10 epoch 平均：全部 0.877、反向 0.513。R@1%、F1max 已贏 SC |
 | 3 | 2026-12-28 | 實驗 2b + 隨機旋轉增強（`runs/exp3_rotate`，best = epoch 21） | exp3_rotate.yaml | **0.925** | 0.984 | 0.923 | 同向 0.997、**反向 0.705**（SC 0.617）；跨 session 0.961（反向 0.659，SC 0.729）。後 10 epoch 平均：全部 0.911、反向 0.647。**第一次全面贏 SC** |
+| 4 | 2026-12-28 | 實驗 3 + cosine 學習率（`runs/exp4_cosine`，**用 last = epoch 30**） | exp4_cosine.yaml | **0.923** | 0.989 | 0.923 | 同向 0.998、**反向 0.697**；跨 session 0.959（反向 0.589，SC 0.729）。後 10 epoch 平均：全部 0.919 ± 0.002、反向 0.682 ± 0.010（實驗 3：0.647 ± 0.030） |
 
 Val = **KAIST02 單序列**（協定同 DCC01 測試；1492 個回訪，反向 366）。原本的 KAIST03 跨 session 驗證集太簡單（SC 0.995、未訓練模型 0.967），已棄用。實驗分析見 [docs/stage4_experiments.md](docs/stage4_experiments.md)。
 

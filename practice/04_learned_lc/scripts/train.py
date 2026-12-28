@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
 import time
 from pathlib import Path
@@ -85,6 +86,25 @@ def scalars(res: dict) -> dict:
     return out
 
 
+def make_schedule(opt, cfg, steps_per_epoch: int):
+    """Learning-rate multiplier per optimizer step (same factor for both groups).
+
+    constant: 1. cosine: from 1 down to lr_min_ratio over all epochs,
+    0.5 * (1 + cos(pi * t)) with t = step / total_steps. Late in training the
+    steps get small, so the weights stop hopping between epochs and the last
+    epoch ends near a minimum instead of wherever the noise left it.
+    """
+    kind = getattr(cfg.train, "lr_schedule", "constant")
+    if kind == "constant":
+        return torch.optim.lr_scheduler.LambdaLR(opt, lambda k: 1.0)
+    if kind != "cosine":
+        raise ValueError(f"unknown lr_schedule {kind}")
+    total = cfg.train.epochs * steps_per_epoch
+    lo = getattr(cfg.train, "lr_min_ratio", 0.01)
+    return torch.optim.lr_scheduler.LambdaLR(
+        opt, lambda k: lo + (1 - lo) * 0.5 * (1 + math.cos(math.pi * min(k, total) / total)))
+
+
 def train_step(model, opt, scaler, batch, cfg, device):
     bev = batch["bev"].to(device, non_blocking=True).float()
     if getattr(cfg.train, "rotate", False):
@@ -138,6 +158,7 @@ def main():
     opt = torch.optim.AdamW(model.param_groups(cfg.train.lr_backbone, cfg.train.lr_head),
                             weight_decay=cfg.train.weight_decay)
     scaler = torch.amp.GradScaler(enabled=cfg.train.amp)
+    sched = make_schedule(opt, cfg, steps_per_epoch=len(sampler))
     tb = SummaryWriter(run / "tb")
 
     if args.overfit:
@@ -192,6 +213,8 @@ def main():
         t0, acc = time.time(), []
         for batch in loader:
             s = train_step(model, opt, scaler, batch, cfg, device)
+            s["lr_backbone"] = opt.param_groups[0]["lr"]
+            sched.step()                            # per step, so the decay is smooth
             acc.append(s)
             step += 1
             if step % cfg.train.log_every == 0:
@@ -213,7 +236,7 @@ def main():
                               "val_cross": scalars(xres),
                               "t_train_s": t_train, "t_val_s": t_val}) + "\n")
         log.flush()
-        print(f"epoch {epoch:3d}  loss {mean['loss']:.4f}  d_pos {mean['d_pos_mean']:.3f}  "
+        print(f"epoch {epoch:3d}  lr {opt.param_groups[0]['lr']:.2e}  loss {mean['loss']:.4f}  d_pos {mean['d_pos_mean']:.3f}  "
               f"d_neg {mean['d_neg_mean']:.3f}  p {mean['gem_p']:.2f}  | val R@1 all {r1:.3f}  "
               f"same {res['same']['recall@1']:.3f}  reverse {res['reverse']['recall@1']:.3f}  "
               f"| cross {xres['all']['recall@1']:.3f}  | best {best:.3f}  ({t_train:.0f}s + {t_val:.0f}s)")
