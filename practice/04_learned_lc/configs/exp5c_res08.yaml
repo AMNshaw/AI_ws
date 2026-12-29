@@ -1,0 +1,84 @@
+# Experiment 5c, control for exp 5 = exp4_cosine.yaml at +/-40 m but 0.8 m/cell (100 x 100).
+# exp5 vs exp5c isolates range; exp5c vs exp4 isolates the coarser cells.
+# Experiment 4 = exp3_rotate.yaml + cosine learning-rate decay.
+# Experiment 3 = exp2b_pair10.yaml + train.rotate (random rotation augmentation).
+# Experiment 2b = exp2_precise.yaml with ONLY pair_dist changed to [10, 20].
+# Experiment 2 (docs/stage4_experiments.md): base.yaml with labels and sampling
+# aligned to the 5 m evaluation. Two settings, one hypothesis: the label says a
+# 13 m frame is a negative, and the sampler puts such frames in the batch.
+# Either one alone does nothing (no 10-40 m negatives in random batches; with
+# the base labels a 13 m frame is ignored).
+# Relative paths are resolved against the project root (04_learned_lc/).
+
+data:
+  root: ~/datasets/MulRan      # shared raw data, one folder per sequence: ~/datasets/MulRan/KAIST01/...
+  cache: cache_r40_res08   # BEV .npy + per-sequence index.npz
+  pose_file: global_pose.csv
+  scan_dir: Ouster             # verified on DCC01: <SEQ>/Ouster/<timestamp_ns>.bin
+
+# T_base_lidar: Ouster pose in the vehicle (base_link) frame. global_pose.csv is
+# base_link, so lidar pose in world = T_world_base @ T_base_lidar.
+# Source: github.com/aock/mulran2bag (estimated from the MulRan paper, not an
+# official calibration file). Independently checked on DCC01 opposite-direction
+# revisits: yaw ~180 deg and x ~ +1-1.7 m fit best (docs/stage1_data_pipeline.md).
+extrinsic:
+  base_lidar_xyz: [1.7042, -0.021, 1.8047]        # m
+  base_lidar_rpy_deg: [0.0001, 0.0003, 179.6654]  # roll, pitch, yaw
+
+splits:
+  train: [KAIST01, KAIST03, Riverside01]   # Riverside02/03 not downloaded yet
+  val: [KAIST02]               # its own loops (366 reverse revisits); KAIST03 cross-session was saturated
+  dev: [DCC01]                 # unseen place, used for decisions since 2026-12-29 (was the test set;
+                               # its result was looked at and probes used its ground truth)
+  test: [DCC02]                # new untouched test drive, not downloaded yet; same place as DCC01
+
+keyframe:
+  min_dist: 1.5                # m between kept frames
+
+bev:
+  range: 40.0                  # +/- m
+  resolution: 0.8              # m / pixel -> 100 x 100 (was 0.4)
+  channels: [max_height, density, mean_intensity]
+
+labels:
+  pos_dist: 5.0                # EXP 2: was 10; match the 5 m used to score a retrieval
+  neg_dist: 10.0               # EXP 2: was 25; a frame 13 m away must count as a negative
+  suffix: _p5_n10              # label files train_<PLACE>_p5_n10.npz
+
+preprocess:
+  workers: 8
+
+model:
+  dim: 256                     # embedding length
+  pretrained: true             # ImageNet ResNet18 weights
+  gem_p: 3.0                   # initial GeM p (learned)
+
+train:
+  P: 16                        # places per batch
+  K: 4                         # frames per place -> batch 64
+  use_same_pass: false         # allow temporally adjacent frames as positives
+  pair_dist: [10.0, 20.0]      # EXP 2b: was [20, 35]; aim at the 13 m confusers (some pairs fall in the ignore zone: harmless)
+  rotate: true                 # EXP 3: rotate every training BEV by its own uniform random angle (GPU, nearest)
+  margin: 0.2
+  epochs: 30
+  lr_backbone: 1.0e-4
+  lr_head: 1.0e-3
+  lr_schedule: cosine           # EXP 4: was constant; decay to lr_min_ratio over all epochs, per step
+  lr_min_ratio: 0.01
+  weight_decay: 1.0e-4
+  amp: true
+  workers: 8
+  seed: 0
+  log_every: 20                # steps between TensorBoard scalars
+
+val:
+  # Primary (selects best.pt): single-sequence loops of an unseen drive, same
+  # protocol as the DCC01 test. KAIST02 has 366 reverse revisits; SC gets 0.617 there.
+  single: KAIST02
+  min_gap_s: 30.0
+  # Reference only: cross-session retrieval of the same drive (near-saturated, SC ~0.99).
+  cross_query: [KAIST02]
+  cross_database: [KAIST01, KAIST03]
+  # Val B (reported, does not pick best.pt): loops of a place never trained on.
+  single_unseen: DCC01
+  true_dist: 5.0

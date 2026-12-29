@@ -8,7 +8,7 @@
 | 1 資料管線 | [stage1_data_pipeline.md](stage1_data_pipeline.md) | 完成；DCC01、KAIST01/02/03、Riverside01 已快取 |
 | 2 評估與 baseline | [stage2_eval_baseline.md](stage2_eval_baseline.md) | 完成；SC DCC01 R@1 0.866（反向 0.381） |
 | 3 第一個模型 | [stage3_first_model.md](stage3_first_model.md) | 完成：第一個模型 Val R@1 0.832（反向 0.380） |
-| 4 實驗迭代 | [stage4_experiments.md](stage4_experiments.md) | 第一輪完成：驗證集（看過的地點）贏 SC，**DCC01 測試輸 SC**（0.834 vs 0.866，反向 0.256 vs 0.381）；DCC01 改成驗證 B（沒看過的地點），新測試集 DCC02 待下載 |
+| 4 實驗迭代 | [stage4_experiments.md](stage4_experiments.md) | 第一輪完成：驗證集（看過的地點）贏 SC，**DCC01 測試輸 SC**（0.834 vs 0.866，反向 0.256 vs 0.381）；DCC01 改成驗證 B（沒看過的地點），新測試集 DCC02 待下載；實驗 5（BEV ±80 m）沒有改善 |
 | 5 接回 SLAM | `stage5_slam_integration.md`（之後新增） | 選做 |
 
 每份筆記的格式：摘要（產出、結論、待辦）→ 細節（每個判斷都附量測依據）→ 怎麼重現。
