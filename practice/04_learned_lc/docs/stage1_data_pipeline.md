@@ -17,15 +17,15 @@
 
 | 序列 | 用途 | 原始 scan → pose 範圍內 → keyframe | 軌跡長度 |
 |---|---|---|---|
-| DCC01 | test | → 2453 | 4.9 km |
+| DCC01 | dev（驗證 B） | → 2453 | 4.9 km |
 | KAIST01 | train | 8225 → 8137 → 3315 | 6.1 km |
-| KAIST02 | train | 8941 → 8865 → 3304 | 6.0 km |
+| KAIST02 | val（驗證 A） | 8941 → 8865 → 3304 | 6.0 km |
 | Riverside01 | train | 5537 → 5450 → 3029 | 6.4 km |
 | KAIST03 | train | 8629 → 8562 → 3481 | 6.3 km |
 | DCC02 | test | 7561 → 7477 → 2250 | 4.3 km |
 | DCC03 | 未使用 | 7479 → 7409 → 2944 | 5.4 km |
 
-還沒下載：Riverside02/03、DCC02/03。所有序列共用同一個 UTM 座標系：KAIST 和 Riverside 最近只差 29 m（沒有 < 25 m 的配對），DCC01 離訓練區域 ≥ 961 m。KAIST01 的原始資料少 2 個 scan（一個不存在、一個被截斷），兩個都在 pose 時間範圍外，不影響。
+還沒下載：Riverside02/03。DCC03 最後一個 scan 是空檔（0 byte），在 pose 時間範圍外，不影響。所有序列共用同一個 UTM 座標系：KAIST 和 Riverside 最近只差 29 m（沒有 < 25 m 的配對），DCC01 離訓練區域 ≥ 961 m。KAIST01 的原始資料少 2 個 scan（一個不存在、一個被截斷），兩個都在 pose 時間範圍外，不影響。
 
 **最重要的五件事**
 
