@@ -234,6 +234,10 @@ def main():
             if args.max_steps and step >= args.max_steps:
                 break
         t_train = time.time() - t0
+        # Small training sets need many short epochs; validate only every few of them.
+        every = getattr(cfg.train, "val_every", 1)
+        if epoch % every and epoch != cfg.train.epochs and not args.max_steps:
+            continue
         allres = validate(epoch)
         res, xres = allres["val"], allres["val_cross"]
         t_val = time.time() - t0 - t_train

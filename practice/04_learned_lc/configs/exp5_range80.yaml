@@ -29,7 +29,7 @@ splits:
   val: [KAIST02]               # its own loops (366 reverse revisits); KAIST03 cross-session was saturated
   dev: [DCC01]                 # unseen place, used for decisions since 2026-12-29 (was the test set;
                                # its result was looked at and probes used its ground truth)
-  test: [DCC02]                # new untouched test drive, not downloaded yet; same place as DCC01
+  test: [DCC02]                # new untouched test drive, never scored yet; same place as DCC01
 
 keyframe:
   min_dist: 1.5                # m between kept frames
