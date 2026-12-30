@@ -715,3 +715,10 @@ DCC01 反向 R@5，依橫向距離：
 ### 匯出給 C++
 
 `scripts/export_torchscript.py` 產生 TorchScript 檔（5.5 MB）和一份對照用的輸入、輸出。顯卡上和 Python 完全相同，每張 10 ms；CPU 每張 73 ms，描述子差 0.003。這是在 Python 裡載入測的，還沒有在 C++ 裡跑。
+
+**改用 ONNX Runtime 的 CPU 版（2026-12-30）**：`scripts/export_onnx.py` 產生 `bevplace.onnx`（8.2 MB）。需要 `pip install onnx onnxruntime`（用 1.23.2 測的）。
+
+- 41 張真實掃描，描述子和 PyTorch 最多差 1e-5；不同掃描之間至少差 1.0。
+- 整個 DCC01 重算：反向 R@1 0.700、R@5 0.933，同向 R@5 1.000。R@5 和前面的 0.937 差 1 筆；前面是用 fp16 算的。
+- 每張時間：1 / 2 / 4 / 8 個執行緒是 210 / 113 / 59 / 39 ms。這是電腦閒置時量的，和 GICP 一起跑會怎樣還沒測。
+- 選它的原因：SLAM 約 0.5 秒才檢查一個 keyframe，CPU 就夠快；不需要 CUDA，也避開 pip 版 PyTorch 和 ROS 的 C++ ABI 不相容。
