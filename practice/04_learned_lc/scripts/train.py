@@ -34,7 +34,7 @@ from lc.dataset import BevDataset, LabelPool, PKSampler
 from lc.evaluate import evaluate, format_table, gt_cross_session, gt_revisits
 from lc.infer import embed_files, knn, load_seq, time_gap_mask
 from lc.loss import batch_hard_triplet, gt_masks
-from lc.model import PlaceNet
+from lc.bevplace import build_model
 
 
 def place_of(seq: str) -> str:
@@ -118,7 +118,7 @@ def train_step(model, opt, scaler, batch, cfg, device):
     scaler.step(opt)
     scaler.update()
     stats["loss"] = loss.item()
-    stats["gem_p"] = model.pool.p.item()
+    stats["gem_p"] = model.pool.p.item() if hasattr(model, "pool") else 0.0   # PlaceNet only
     return stats
 
 
@@ -154,7 +154,7 @@ def main():
     print(f"train: {len(pool)} frames from {pool.seqs}, {len(sampler.eligible)} eligible anchors, "
           f"{len(sampler)} batches/epoch of {cfg.train.P}x{cfg.train.K}, labels {names}, pairs {pair}")
 
-    model = PlaceNet(dim=cfg.model.dim, pretrained=cfg.model.pretrained, gem_p=cfg.model.gem_p).to(device)
+    model = build_model(cfg.model).to(device)
     opt = torch.optim.AdamW(model.param_groups(cfg.train.lr_backbone, cfg.train.lr_head),
                             weight_decay=cfg.train.weight_decay)
     scaler = torch.amp.GradScaler(enabled=cfg.train.amp)
@@ -214,7 +214,7 @@ def main():
 
     allres = validate(0)                                         # epoch 0 = before training
     res = allres["val"]
-    print_tables("epoch 0 (untrained)")
+    print_tables("epoch 0 (before training)")
     best, step = res["all"]["recall@1"], 0
     log = open(run / "metrics.jsonl", "a")
 

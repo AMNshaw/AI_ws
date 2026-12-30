@@ -27,6 +27,7 @@ sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
 import numpy as np
 import torch
 
+from lc.bevplace import bevplace_image, load_kitti_weights
 from lc.mulran import load_scan
 
 SEQS = ("KAIST02", "DCC01")
@@ -34,21 +35,6 @@ OUT = ROOT / "runs" / "rivals"
 
 
 # ---------------------------------------------------------------- input images
-def bevplace_image(p: np.ndarray, r: float = 40.0, g: float = 0.4) -> np.ndarray:
-    """gen_bev_images.py: 0.4 m voxel centroids, counted per 0.4 m column -> (201, 201) uint8."""
-    p = p[(np.abs(p[:, :3]) < r).all(1), :3].astype(np.float64)
-    vox = np.floor((p - (p.min(0) - g / 2)) / g).astype(np.int64)      # Open3D's voxel origin
-    key = (vox[:, 0] * 4096 + vox[:, 1]) * 4096 + vox[:, 2]
-    _, inv, cnt = np.unique(key, return_inverse=True, return_counts=True)
-    c = np.stack([np.bincount(inv, p[:, k]) / cnt for k in range(2)], 1)
-    half, n = int(np.floor(r / g)), 2 * int(np.floor(r / g)) + 1
-    col = half - np.floor(c[:, 1] / g).astype(np.int64)
-    row = half - np.floor(c[:, 0] / g).astype(np.int64)
-    ok = (col >= 0) & (col < n) & (row >= 0) & (row < n)
-    img = np.minimum(np.bincount(row[ok] * n + col[ok], minlength=n * n), 10).reshape(n, n)
-    return np.rint(img / img.max() * 255).astype(np.uint8)
-
-
 def range_image(p: np.ndarray, up: float = 3.0, down: float = -25.0, max_range: float = 80.0,
                 H: int = 64, W: int = 900) -> np.ndarray:
     """utils.range_projection: nearest range per pixel, -1 = empty -> (64, 900) float32."""
@@ -85,17 +71,7 @@ def load_bevplace(d: Path):
     net = REIN()
     tvm.resnet34 = real
     f = next((d / "bevplace/src/runs").glob("*/model_best.pth.tar"))
-    # The file also holds one numpy number (its best score, unused here) under numpy 1's
-    # name, which numpy 2 renamed; a stand-in keeps the load in weights_only mode.
-    import _codecs
-
-    def scalar(*_):
-        return None
-    scalar.__module__, scalar.__qualname__ = "numpy.core.multiarray", "scalar"
-    safe = [scalar, np.dtype, type(np.dtype("f8")), type(np.dtype("f4")), _codecs.encode]
-    with torch.serialization.safe_globals(safe):                       # still weights_only
-        sd = torch.load(f, map_location="cpu", weights_only=True)["state_dict"]
-    net.load_state_dict({k.removeprefix("module."): v for k, v in sd.items()})
+    net.load_state_dict(load_kitti_weights(f))
     net = net.cuda().eval()
 
     def run(img):                                                      # /256, 3 equal channels
