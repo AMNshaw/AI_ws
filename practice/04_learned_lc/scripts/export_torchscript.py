@@ -17,7 +17,7 @@ sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
 import numpy as np
 import torch
 
-from compare_finetune import load
+from lc.bevplace import load_checkpoint
 from lc.infer import load_seq
 
 if __name__ == "__main__":
@@ -25,7 +25,7 @@ if __name__ == "__main__":
     ap.add_argument("--ckpt", default="runs/bevplace_ft/last.pt")
     ap.add_argument("--out", default="runs/bevplace_ft/bevplace.ts")
     a = ap.parse_args()
-    net = load(ROOT / a.ckpt).eval()
+    net = load_checkpoint(ROOT / a.ckpt)[0].eval()
     x = torch.from_numpy(np.stack([np.load(f) for f in load_seq(ROOT / "cache_bevplace", "DCC01")["files"][::400]])).float().cuda()
     with torch.no_grad():
         # script, not trace: a trace would freeze the batch size and the device

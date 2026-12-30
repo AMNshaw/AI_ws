@@ -135,6 +135,8 @@ def main():
     if args.epochs:
         cfg.train.epochs = cfg._raw["train"]["epochs"] = args.epochs
     run = resolve("runs") / args.exp
+    if (run / "last.pt").exists():
+        sys.exit(f"{run} already holds a trained model: use another --exp, or delete that folder first")
     run.mkdir(parents=True, exist_ok=True)
     (run / "config.yaml").write_text(yaml.safe_dump({**cfg._raw, "args": vars(args)}, sort_keys=False))
     torch.manual_seed(cfg.train.seed)

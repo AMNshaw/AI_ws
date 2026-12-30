@@ -28,10 +28,10 @@ import numpy as np
 import torch
 
 from eval import load_or_make_sc
+from lc.bevplace import load_checkpoint
 from lc.config import resolve
 from lc.evaluate import gt_revisits
 from lc.infer import embed_files, knn, load_seq, time_gap_mask
-from lc.model import PlaceNet
 from lc.scan_context import ring_key, sc_distance
 from rerank import SC_KW, block_ci, rerank
 
@@ -39,10 +39,7 @@ TOP, MAP_FRAMES, K = 5, 15, 25
 
 
 def candidates(seq, ckpt_path):
-    ckpt = torch.load(resolve(ckpt_path), weights_only=False)
-    mc = ckpt["config"]["model"]
-    model = PlaceNet(dim=mc["dim"], pretrained=False, gem_p=mc["gem_p"]).cuda()
-    model.load_state_dict(ckpt["model"])
+    model, ckpt = load_checkpoint(resolve(ckpt_path))
     cache = resolve(ckpt["config"]["data"]["cache"])
     d = load_seq(cache, seq)
     index = np.load(cache / seq / "index.npz")

@@ -22,10 +22,10 @@ import numpy as np
 import torch
 
 from eval import load_or_make_sc
+from lc.bevplace import load_checkpoint
 from lc.config import resolve
 from lc.evaluate import evaluate, gt_revisits
 from lc.infer import embed_files, knn, load_seq, time_gap_mask
-from lc.model import PlaceNet
 from lc.scan_context import ring_key, sc_distance
 
 SC_KW = dict(num_ring=20, num_sector=60, max_radius=80.0, lidar_height=2.0)
@@ -58,10 +58,7 @@ def main():
     ap.add_argument("--seqs", nargs="+", default=["DCC01", "KAIST02"])
     ap.add_argument("--k", type=int, nargs="+", default=[10, 25, 50, 100])
     args = ap.parse_args()
-    ckpt = torch.load(resolve(args.ckpt), weights_only=False)
-    mc = ckpt["config"]["model"]
-    model = PlaceNet(dim=mc["dim"], pretrained=False, gem_p=mc["gem_p"]).cuda()
-    model.load_state_dict(ckpt["model"])
+    model, ckpt = load_checkpoint(resolve(args.ckpt))
     cache = resolve(ckpt["config"]["data"]["cache"])
 
     for seq in args.seqs:

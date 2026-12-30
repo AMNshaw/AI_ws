@@ -64,3 +64,8 @@ def test_pose_from_corners_recovers_a_lane_change_in_reverse():
     # matches that no rigid motion explains: zero votes, never NaN
     y, s, votes = ransac(np.array([[0.0, 0], [10, 0]]), np.array([[0.0, 0], [20, 0]]), rng)
     assert votes == 0 and y == 0 and not s.any()
+
+
+def test_three_channel_images_are_refused():
+    with pytest.raises(ValueError, match="1-channel"):
+        BEVPlace()(torch.zeros(1, 3, 200, 200))

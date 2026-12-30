@@ -19,12 +19,11 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import numpy as np
-import torch
 
+from lc.bevplace import load_checkpoint
 from lc.config import resolve
 from lc.evaluate import evaluate, format_table, gt_revisits
 from lc.infer import embed_files, knn, load_seq, time_gap_mask
-from lc.model import PlaceNet
 
 
 def run_seq(model, cache, seq, true_dist, min_gap_s):
@@ -59,10 +58,7 @@ def main():
     ap.add_argument("--min-gap", type=float, default=30.0)
     args = ap.parse_args()
 
-    ckpt = torch.load(resolve(args.ckpt), weights_only=False)
-    mc = ckpt["config"]["model"]
-    model = PlaceNet(dim=mc["dim"], pretrained=False, gem_p=mc["gem_p"]).cuda()
-    model.load_state_dict(ckpt["model"])
+    model, ckpt = load_checkpoint(resolve(args.ckpt))
     cache = resolve(ckpt["config"]["data"]["cache"])
     print(f"checkpoint {args.ckpt} (epoch {ckpt['epoch']})")
 

@@ -23,10 +23,9 @@ sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
 import numpy as np
 import torch
 
-from compare_finetune import load
 from eval import load_or_make_sc
 from lc.bev_pose import corners, relative_pose, sample
-from lc.bevplace import BEVPlace
+from lc.bevplace import BEVPlace, load_checkpoint
 from lc.evaluate import gt_revisits
 from lc.infer import load_seq
 from lc.scan_context import sc_distance
@@ -83,7 +82,7 @@ def main():
         z = np.zeros(len(q))
         starts = {"SC": np.column_stack([turn, z, z, z])}
         for name, net in (("BEVPlace++ KITTI", BEVPlace(ROOT / "runs/bevplace_kitti/model_best.pth.tar").cuda()),
-                          ("BEVPlace++ tuned", load(ROOT / "runs/bevplace_ft/last.pt"))):
+                          ("BEVPlace++ tuned", load_checkpoint(ROOT / "runs/bevplace_ft/last.pt")[0])):
             starts[name] = bev_starts(net.eval(), d["files"], q, c)
         np.savez(work / "starts.npz", **starts)
         print(f"{a.seq}: {rev.sum()} reverse, {(~rev).sum()} same")

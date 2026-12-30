@@ -15,11 +15,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-import torch
-
 from eval_model import run_seq
+from lc.bevplace import load_checkpoint
 from lc.config import resolve
-from lc.model import PlaceNet
 
 
 def main():
@@ -32,10 +30,7 @@ def main():
     print(f"| run | epoch | all R@1 | same R@1 | reverse R@1 | all R@1% | F1max |")
     print(f"|---|---|---|---|---|---|---|")
     for name in args.runs:
-        ckpt = torch.load(resolve("runs") / name / args.ckpt, weights_only=False)
-        mc = ckpt["config"]["model"]
-        model = PlaceNet(dim=mc["dim"], pretrained=False, gem_p=mc["gem_p"]).cuda()
-        model.load_state_dict(ckpt["model"])
+        model, ckpt = load_checkpoint(resolve("runs") / name / args.ckpt)
         cache = resolve(ckpt["config"]["data"]["cache"])
         *_, res = run_seq(model, cache, args.seq, 5.0, 30.0)
         print(f"| {name} | {ckpt['epoch']} | {res['all']['recall@1']:.3f} | {res['same']['recall@1']:.3f} | "

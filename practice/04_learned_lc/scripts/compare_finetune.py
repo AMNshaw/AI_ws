@@ -16,10 +16,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
 
 import numpy as np
-import torch
 
 from eval import load_or_make_sc
-from lc.bevplace import BEVPlace, build_model
+from lc.bevplace import BEVPlace, load_checkpoint
 from lc.evaluate import evaluate, gt_revisits
 from lc.infer import embed_files, knn, load_seq, time_gap_mask
 from lc.scan_context import ring_key
@@ -28,21 +27,13 @@ from rerank import SC_KW, block_ci, rerank
 K, HALF = 25, 13                                                       # as in experiment 7
 
 
-def load(ckpt):
-    c = torch.load(ckpt, weights_only=False)                           # our own checkpoint
-    m = dict(c["config"]["model"], pretrained=False, weights=None)
-    net = build_model(m).cuda()
-    net.load_state_dict(c["model"])
-    return net
-
-
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--ckpt", default="runs/bevplace_ft/last.pt")
     a = ap.parse_args()
-    nets = {"exp4": (load(ROOT / "runs/exp4_cosine/last.pt"), "cache"),
+    nets = {"exp4": (load_checkpoint(ROOT / "runs/exp4_cosine/last.pt")[0], "cache"),
             "before": (BEVPlace(ROOT / "runs/bevplace_kitti/model_best.pth.tar").cuda(), "cache_bevplace"),
-            "after": (load(ROOT / a.ckpt), "cache_bevplace")}
+            "after": (load_checkpoint(ROOT / a.ckpt)[0], "cache_bevplace")}
     for seq in ("KAIST02", "DCC01"):
         d = load_seq(ROOT / "cache", seq)
         xy, ts, yaw = d["xy"], d["timestamps"], d["yaw"]

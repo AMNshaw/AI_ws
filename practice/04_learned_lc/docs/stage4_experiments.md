@@ -712,6 +712,12 @@ DCC01 反向 R@5，依橫向距離：
 - DCC01 是開發集，看過很多次。最後要用 DCC02 確認，DCC02 還沒跑過。
 - 這裡是檢索的分數，還沒經過 GICP，也還沒放進 SLAM。
 
+### 模型檔在 git 裡
+
+`runs/bevplace_ft/last.pt`（5.5 MB）是唯一放進 git 的模型，其他 `runs/` 仍然只在本機。它是從作者的 KITTI 權重微調來的，
+所以旁邊附上原作者的 MIT 授權。要評分：`python scripts/eval_model.py --ckpt runs/bevplace_ft/last.pt --seq DCC01`。
+密度圖要用 `preprocess_bevplace.py` 產生；用 `preprocess.py` 的 3 層圖，模型會直接報錯。
+
 ### 匯出給 C++
 
 `scripts/export_torchscript.py` 產生 TorchScript 檔（5.5 MB）和一份對照用的輸入、輸出。顯卡上和 Python 完全相同，每張 10 ms；CPU 每張 73 ms，描述子差 0.003。這是在 Python 裡載入測的，還沒有在 C++ 裡跑。

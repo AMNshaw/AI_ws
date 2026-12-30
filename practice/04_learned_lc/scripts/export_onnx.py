@@ -58,14 +58,14 @@ def session(path, threads):
 
 
 def main():
-    from compare_finetune import load
+    from lc.bevplace import load_checkpoint
     from lc.infer import load_seq
     ap = argparse.ArgumentParser()
     ap.add_argument("--ckpt", default="runs/bevplace_ft/last.pt")
     ap.add_argument("--out", default="runs/bevplace_ft/bevplace.onnx")
     a = ap.parse_args()
     out = ROOT / a.out
-    net = load(ROOT / a.ckpt).cpu().eval()
+    net = load_checkpoint(ROOT / a.ckpt)[0].cpu().eval()
     files = load_seq(ROOT / "cache_bevplace", "DCC01")["files"][::60]
     x = torch.from_numpy(np.stack([np.load(f) for f in files])).float()
     fixed = FixedGrids(net).eval()

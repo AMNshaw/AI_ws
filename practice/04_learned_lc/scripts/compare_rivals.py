@@ -143,16 +143,13 @@ def extract(d: Path):
 
 def report():
     from eval import load_or_make_sc
+    from lc.bevplace import load_checkpoint
     from lc.evaluate import evaluate, gt_revisits
     from lc.infer import embed_files, knn, load_seq, time_gap_mask
-    from lc.model import PlaceNet
     from lc.scan_context import ring_key
     from rerank import SC_KW, block_ci, rerank
 
-    ck = torch.load(ROOT / "runs/exp4_cosine/last.pt", weights_only=False)
-    mc = ck["config"]["model"]
-    ours = PlaceNet(dim=mc["dim"], pretrained=False, gem_p=mc["gem_p"]).cuda()
-    ours.load_state_dict(ck["model"])
+    ours, _ = load_checkpoint(ROOT / "runs/exp4_cosine/last.pt")
     K, half = 25, 13                                                   # as in experiment 7
     for seq in SEQS:
         d = load_seq(ROOT / "cache", seq)

@@ -107,6 +107,8 @@ class BEVPlace(nn.Module):
             self.load_state_dict(load_kitti_weights(weights))
 
     def forward(self, img: torch.Tensor) -> torch.Tensor:                # (B, 1, 201, 201), 0..255 -> (B, 8192)
+        if img.shape[1] != 1:
+            raise ValueError("BEVPlace needs 1-channel density images: make them with scripts/preprocess_bevplace.py")
         f = self.rem(img.float().expand(-1, 3, -1, -1) / 256)
         with torch.autocast("cuda", enabled=False):             # softmax and norms in fp32
             return self.pooling(f.float())
@@ -141,3 +143,11 @@ def build_model(cfg_model) -> nn.Module:
         w = get("weights")
         return BEVPlace(resolve(w) if w else None)
     return PlaceNet(dim=get("dim"), pretrained=get("pretrained"), gem_p=get("gem_p"))
+
+
+def load_checkpoint(path: str | Path) -> tuple[nn.Module, dict]:
+    """A runs/<exp>/*.pt of either architecture -> (model on the GPU, the whole checkpoint)."""
+    ckpt = torch.load(path, map_location="cpu", weights_only=True)
+    model = build_model(dict(ckpt["config"]["model"], pretrained=False, weights=None))
+    model.load_state_dict(ckpt["model"])
+    return model.cuda(), ckpt
