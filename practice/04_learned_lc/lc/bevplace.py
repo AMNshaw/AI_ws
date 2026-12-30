@@ -5,8 +5,8 @@ Global Localization for Unmanned Ground Vehicles", github.com/zjuluolun/BEVPlace
 License, Copyright (c) the BEVPlace2 authors. Same parameter names as REIN.py, so
 their checkpoint loads directly; tests/test_bevplace.py pins the output.
 
-Left out: the full-resolution local features (used for their RANSAC pose, not for
-retrieval). Changed: NetVLAD in closed form instead of a loop over clusters.
+The local features behind their RANSAC pose come from the same feature map; see
+lc/bev_pose.py. Changed: NetVLAD in closed form instead of a loop over clusters.
 """
 from __future__ import annotations
 
@@ -66,10 +66,14 @@ class REM(nn.Module):
     def features(self, x: torch.Tensor, k: int) -> torch.Tensor:
         return self.warp(self.encoder(self.warp(x, self.turn[k])), self.back[k])
 
-    def forward(self, x: torch.Tensor) -> torch.Tensor:                  # (B, 3, H, W) -> (B, 128, H/4, W/4)
+    def feature_map(self, x: torch.Tensor) -> torch.Tensor:              # (B, 3, H, W) -> (B, 128, H/8, W/8)
         out = self.features(x, 0)
         for k in range(1, self.turn.shape[0]):
             out = torch.maximum(out, self.features(x, k))
+        return out
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:                  # (B, 3, H, W) -> (B, 128, H/4, W/4)
+        out = self.feature_map(x)
         # Upsample with grid_sample, not F.interpolate: beyond the border it reads 0, as in
         # the authors' code; F.interpolate repeats the edge, which shifts the descriptor by 0.01.
         eye = torch.eye(2, 3, device=x.device)[None].expand(x.shape[0], 2, 3)

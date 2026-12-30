@@ -46,3 +46,21 @@ def test_heading_change_moves_descriptor_less_than_place_change():
         e = net(torch.from_numpy(np.stack([bevplace_image(q) for q in (p, turned, other)]))[:, None])
     assert torch.allclose(e.norm(dim=1), torch.ones(3), atol=1e-5)
     assert (e[0] - e[1]).norm() < 0.7 * (e[0] - e[2]).norm()
+
+
+def test_pose_from_corners_recovers_a_lane_change_in_reverse():
+    from lc.bev_pose import corners, fit, ransac, to_metres, turn
+    rng = np.random.default_rng(0)
+    # pixel <-> metre is the inverse of the image layout
+    px = to_metres(np.array([[SIZE // 2 - 25, SIZE // 2 - 50]], np.float32))
+    assert np.allclose(px, [[20.2, 10.2]])
+    a = rng.uniform(-35, 35, (100, 2))
+    yaw, t = np.radians(178.0), np.array([1.0, -3.5])
+    b = turn(a, yaw) + t
+    b[30:] = rng.uniform(-35, 35, (70, 2))                      # 70 % wrong matches
+    y, s, votes = ransac(a, b, rng)
+    assert abs(np.degrees(y - yaw)) < 0.1 and np.linalg.norm(s - t) < 0.05 and votes >= 30
+    assert corners(np.zeros((SIZE, SIZE), np.uint8)).shape == (0, 2)
+    # matches that no rigid motion explains: zero votes, never NaN
+    y, s, votes = ransac(np.array([[0.0, 0], [10, 0]]), np.array([[0.0, 0], [20, 0]]), rng)
+    assert votes == 0 and y == 0 and not s.any()

@@ -2,9 +2,10 @@
 // same voxel size, GICP settings, initial guess (candidate pose + SC yaw) and
 // PCL fitness score, run for a list of (query, candidate) jobs.
 //
-//   gicp_verify frames.txt jobs.txt out.csv
+//   gicp_verify frames.txt jobs.txt out.csv [--init-xy]
 //   frames.txt  one line per keyframe: path.bin r00 r01 r02 tx r10 ... tz  (T_world_lidar, small coordinates)
 //   jobs.txt    q c yaw_rad n f1 .. fn     (f = frames of the local map around c)
+//               with --init-xy: q c yaw_rad x y n f1 .. fn, a full start pose T_c_q instead of a turn only
 //   out.csv     q,c,converged,fitness,inlier05,inlier10,x,y,yaw,ms   (T_c_q after alignment)
 //
 // Two differences from the SLAM: the map is built in the candidate's lidar frame
@@ -25,7 +26,7 @@
 using P = pcl::PointXYZ;
 using Cloud = pcl::PointCloud<P>;
 
-struct Job { int q, c; double yaw; std::vector<int> map; };
+struct Job { int q, c; double yaw, x = 0, y = 0; std::vector<int> map; };
 
 // Same rules as lc/mulran.py load_scan: drop (0,0,0) returns and points within 2.5 m.
 Cloud::Ptr load(const std::string& path) {
@@ -49,7 +50,8 @@ Cloud::Ptr down(const Cloud::Ptr& in) {
 }
 
 int main(int argc, char** argv) {
-    if (argc != 4) { std::cerr << "usage: gicp_verify frames.txt jobs.txt out.csv\n"; return 1; }
+    const bool init_xy = argc == 5 && std::string(argv[4]) == "--init-xy";
+    if (argc != 4 && !init_xy) { std::cerr << "usage: gicp_verify frames.txt jobs.txt out.csv [--init-xy]\n"; return 1; }
     std::vector<std::string> paths;
     std::vector<Eigen::Isometry3d> T;
     std::string line;
@@ -66,7 +68,9 @@ int main(int argc, char** argv) {
     for (std::ifstream f(argv[2]); std::getline(f, line);) {
         std::istringstream s(line);
         Job j; int n;
-        s >> j.q >> j.c >> j.yaw >> n;
+        s >> j.q >> j.c >> j.yaw;
+        if (init_xy) s >> j.x >> j.y;
+        s >> n;
         j.map.resize(n);
         for (int& x : j.map) s >> x;
         jobs.push_back(j);
@@ -90,6 +94,7 @@ int main(int argc, char** argv) {
         }
         const auto target = down(map);
         Eigen::Isometry3d init(Eigen::AngleAxisd(j.yaw, Eigen::Vector3d::UnitZ()));
+        init.pretranslate(Eigen::Vector3d(j.x, j.y, 0));
         auto source = std::make_shared<Cloud>();
         pcl::transformPointCloud(*down(scans[j.q]), *source, init.matrix().cast<float>());
 
