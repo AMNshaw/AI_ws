@@ -3,8 +3,8 @@
     python scripts/probe_reverse.py --seq DCC01
 
 Each P-function answers one question and prints it first (see
-docs/stage1_data_pipeline.md section 9). Needs scripts/eval.py to have cached the
-descriptors (it computes them if missing).
+docs/stage1_data_pipeline.md). Needs scripts/eval.py to have cached the descriptors
+(it computes them if missing).
 
 P0  Which sectors are empty (blind spot) in the sensor frame?
 P1  Prefilter: where does the GT match rank by ring key? (same vs reverse)

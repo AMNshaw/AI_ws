@@ -1,5 +1,7 @@
 # 學習式 Loop Closure 學習地圖
 
+> 這是最初的計畫，保留原樣。實際走過的路線、資料切分和現況見 [docs/README.md](docs/README.md)。
+
 **目的：** 用學習式 place recognition 打好 DL 基本功（資料、訓練、評估、debug），為之後的自駕感知（OpenPCDet / CenterPoint）鋪路。
 
 **總時程：** 3 週（硬上限）
