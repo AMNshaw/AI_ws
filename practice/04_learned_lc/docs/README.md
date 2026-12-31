@@ -97,6 +97,69 @@ SLAM 會用 GICP 檢查前 5 名，所以更重要的是 R@5：微調後 **0.937
 
 2026-12-31 精簡過。要看當時的完整筆記：`git show 6860ed5:practice/04_learned_lc/docs/stage4_experiments.md`（換檔名就能看其他份）。
 
+## 程式檔對應哪個階段
+
+每個階段先看筆記，再照表格由上往下看程式。**★ 是必看**，其他需要時再查。
+
+`lc/` 是零件，`scripts/` 是拿零件來跑的程式，`configs/` 是每個實驗的設定，`tests/` 是檢查。
+
+### 第 1 階段：資料
+
+| 檔案 | 做什麼 |
+|---|---|
+| ★ [lc/mulran.py](../lc/mulran.py) | 讀點雲和位姿、時間插值、車體轉光達、挑 keyframe |
+| ★ [lc/bev.py](../lc/bev.py) | 點雲轉成 3 通道鳥瞰圖 |
+| ★ [lc/labels.py](../lc/labels.py) | 用真值距離標出誰和誰是同一個地方 |
+| [scripts/preprocess.py](../scripts/preprocess.py) | 把上面的零件串起來，每個序列存成快取 |
+| [scripts/build_labels.py](../scripts/build_labels.py) | 產生標籤檔 |
+| [scripts/check_dataset.py](../scripts/check_dataset.py)、[inspect_data.py](../scripts/inspect_data.py)、[visualize.py](../scripts/visualize.py) | 檢查資料、量原始資料、畫圖 |
+| [tests/test_mulran.py](../tests/test_mulran.py)、[test_pipeline.py](../tests/test_pipeline.py) | 測試 |
+
+### 第 2 階段：評分與 Scan Context
+
+| 檔案 | 做什麼 |
+|---|---|
+| ★ [lc/evaluate.py](../lc/evaluate.py) | 算 R@1、F1max，分同向和反向。後面每個階段都用它 |
+| ★ [lc/scan_context.py](../lc/scan_context.py) | Scan Context 的 Python 版 |
+| [scripts/eval.py](../scripts/eval.py) | 幫 Scan Context 打分數 |
+| [scripts/probe_reverse.py](../scripts/probe_reverse.py) | 找出反向為什麼難 |
+| [tests/test_scan_context_eval.py](../tests/test_scan_context_eval.py) | 測試 |
+
+### 第 3 階段：第一個模型
+
+| 檔案 | 做什麼 |
+|---|---|
+| ★ [lc/model.py](../lc/model.py) | ResNet18 + GeM + FC |
+| ★ [lc/dataset.py](../lc/dataset.py) | 讀圖，並抽出 16 個地點 × 4 張 |
+| ★ [lc/loss.py](../lc/loss.py) | batch-hard triplet loss |
+| ★ [scripts/train.py](../scripts/train.py) | 訓練主程式，把上面三個串起來 |
+| [lc/infer.py](../lc/infer.py) | 整個序列算描述子，再找最近的 |
+| [scripts/eval_model.py](../scripts/eval_model.py) | 幫訓練好的模型打分數 |
+| [configs/base.yaml](../configs/base.yaml) | 第一個模型的設定，也是前 3 個階段共用的設定 |
+| [tests/test_stage3.py](../tests/test_stage3.py) | 測試 |
+
+### 第 4 階段：實驗
+
+這裡照實驗分，看到哪個實驗再開哪個檔。
+
+| 實驗 | 設定檔（`configs/`） | 程式 |
+|---|---|---|
+| 2、2b | `exp2_precise`、`exp2b_pair10` | `lc/dataset.py` 裡的 `pair_dist` |
+| 3 隨機旋轉 | `exp3_rotate` | [lc/augment.py](../lc/augment.py) |
+| 4 cosine | `exp4_cosine` | `scripts/train.py` 裡的 `make_schedule` |
+| 測 DCC01 | — | [scripts/score_runs.py](../scripts/score_runs.py) |
+| 5 看遠一點 | `exp5_range80`、`exp5b_range80_res04`、`exp5c_res08` | [scripts/probe_overlap.py](../scripts/probe_overlap.py) |
+| 6 缺地點 | `exp6_area25`、`exp6_area50`、`exp6_thin25` | [scripts/build_subset_labels.py](../scripts/build_subset_labels.py) |
+| 7 模型 + SC | — | [scripts/rerank.py](../scripts/rerank.py) |
+| 8 GICP | — | [scripts/verify_gicp.py](../scripts/verify_gicp.py)、[tools/gicp_verify.cpp](../tools/gicp_verify.cpp) |
+| 9 放進 SLAM | — | 不在這裡，在 `lio_slam_shaw` |
+| 比較公開模型 | — | [scripts/compare_rivals.py](../scripts/compare_rivals.py) |
+| ★ 10 微調 BEVPlace++ | `bevplace_ft` | ★ [lc/bevplace.py](../lc/bevplace.py)、[scripts/preprocess_bevplace.py](../scripts/preprocess_bevplace.py)、[compare_finetune.py](../scripts/compare_finetune.py) |
+| 匯出 ONNX | — | [scripts/export_onnx.py](../scripts/export_onnx.py) |
+| ★ GICP 起點 | — | ★ [lc/bev_pose.py](../lc/bev_pose.py)、[scripts/compare_start_pose.py](../scripts/compare_start_pose.py) |
+
+BEVPlace++ 的測試在 [tests/test_bevplace.py](../tests/test_bevplace.py)。[lc/config.py](../lc/config.py) 只負責讀設定檔，每個階段都用到，可以跳過。
+
 ## 名詞
 
 | 名詞 | 意思 |
