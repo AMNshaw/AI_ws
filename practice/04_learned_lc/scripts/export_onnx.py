@@ -2,8 +2,9 @@
 
     python scripts/export_onnx.py --ckpt runs/bevplace_ft/last.pt --out runs/bevplace_ft/bevplace.onnx
 
-Input "image" (1, 1, 201, 201) float32, pixel values 0..255; output "descriptor"
-(1, 8192), unit length. One scan at a time: the SLAM describes one keyframe at a time.
+Input "image" (1, 1, 201, 201) float32, pixel values 0..255; outputs "descriptor"
+(1, 8192), unit length, and "feature_map" (1, 128, 26, 26), which lc/bev_pose.py reads at
+the corners to get GICP's start pose. One scan at a time: the SLAM describes one keyframe at a time.
 Also writes <out>.check.npz (images + PyTorch descriptors) to test the C++ side with.
 """
 import argparse
@@ -48,7 +49,7 @@ class FixedGrids(nn.Module):
         for k in range(self.turn.shape[0]):
             f = warp(self.encoder(warp(x, self.turn[k:k + 1])), self.back[k:k + 1])
             out = f if out is None else torch.maximum(out, f)
-        return self.pooling(F.normalize(warp(out, self.up), dim=1))
+        return self.pooling(F.normalize(warp(out, self.up), dim=1)), out
 
 
 def session(path, threads):
@@ -71,18 +72,20 @@ def main():
     fixed = FixedGrids(net).eval()
     with torch.no_grad():
         want = torch.cat([net(i[None]) for i in x]).numpy()
-        print(f"stored grids vs. original network: {np.abs(fixed(x[:1]).numpy() - want[:1]).max():.1e}")
+        want_map = torch.cat([net.rem.feature_map(i[None].expand(-1, 3, -1, -1) / 256) for i in x]).numpy()
+        print(f"stored grids vs. original network: {np.abs(fixed(x[:1])[0].numpy() - want[:1]).max():.1e}")
         torch.onnx.export(fixed, (x[:1],), str(out), opset_version=OPSET, dynamo=False,
-                          input_names=["image"], output_names=["descriptor"])
+                          input_names=["image"], output_names=["descriptor", "feature_map"])
     onnx.checker.check_model(str(out), full_check=True)
     m = onnx.load(str(out))
     print(f"{a.out}: {out.stat().st_size / 1e6:.1f} MB, operators {sorted({n.op_type for n in m.graph.node})}")
     s = session(out, 4)
-    got = np.concatenate([s.run(None, {"image": i[None]})[0] for i in x.numpy()])
+    got, got_map = (np.concatenate(o) for o in zip(*(s.run(None, {"image": i[None]}) for i in x.numpy())))
     err = np.linalg.norm(got - want, axis=1)
     d = np.linalg.norm(want[:, None] - want[None], axis=2)[~np.eye(len(want), dtype=bool)]
     print(f"{len(x)} real scans: descriptor error median {np.median(err):.1e}, largest {err.max():.1e} "
           f"(two different scans are {d.min():.2f} to {d.max():.2f} apart)")
+    print(f"feature map: largest error {np.abs(got_map - want_map).max():.1e}, values up to {np.abs(want_map).max():.1f}")
     for t in (1, 2, 4, 8):
         s = session(out, t)
         s.run(None, {"image": x[:1].numpy()})

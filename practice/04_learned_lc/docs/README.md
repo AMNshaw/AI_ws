@@ -155,7 +155,7 @@ SLAM 會用 GICP 檢查前 5 名，所以更重要的是 R@5：微調後 **0.937
 | 9 放進 SLAM | — | 不在這裡，在 `lio_slam_shaw` |
 | 比較公開模型 | — | [scripts/compare_rivals.py](../scripts/compare_rivals.py) |
 | ★ 10 微調 BEVPlace++ | `bevplace_ft` | ★ [lc/bevplace.py](../lc/bevplace.py)、[scripts/preprocess_bevplace.py](../scripts/preprocess_bevplace.py)、[compare_finetune.py](../scripts/compare_finetune.py) |
-| 匯出 ONNX | — | [scripts/export_onnx.py](../scripts/export_onnx.py) |
+| 匯出 ONNX | — | [scripts/export_onnx.py](../scripts/export_onnx.py)、[export_golden.py](../scripts/export_golden.py) |
 | ★ GICP 起點 | — | ★ [lc/bev_pose.py](../lc/bev_pose.py)、[scripts/compare_start_pose.py](../scripts/compare_start_pose.py) |
 | 稀疏點雲 | — | [scripts/compare_sparse.py](../scripts/compare_sparse.py) |
 

@@ -183,7 +183,8 @@ flowchart LR
 
 - 用 **ONNX Runtime 的 CPU 版**：小、不需要 CUDA，也避開 PyTorch 和 ROS 的 C++ ABI 不相容。
 - `scripts/export_onnx.py` 產生 `bevplace.onnx`（8.2 MB）。41 張真實掃描的描述子最多差 1e-5。
-- 電腦閒置時，4 個執行緒每張 59 ms。還沒在 C++ 裡跑過，也沒測過和 GICP 同時跑。
+- 電腦閒置時，4 個執行緒每張 59 ms。C++ 範例（`lio_slam_shaw/examples/onnxruntime`）也是約 60 ms，20 張掃描的輸出和 Python 完全相同。還沒測過和 GICP 同時跑。
+- 模型有兩個輸出：`descriptor` 和 `feature_map`。`scripts/export_golden.py` 存每一步的標準答案，給 C++ 核對。
 
 ### GICP 的起點：SC 還是 BEVPlace++
 
@@ -226,7 +227,7 @@ flowchart LR
 
 ## 還沒做的事
 
-1. 接進 C++：ONNX 多輸出特徵圖，移植密度圖（用降採樣前的點雲）、角點、RANSAC，逐步和 Python 對答案。
+1. 接進 C++：移植密度圖（用降採樣前的點雲）、角點、RANSAC，逐步和 Python 對答案。
 2. 方法定案後，DCC02 測一次。
 
 ## 重現
