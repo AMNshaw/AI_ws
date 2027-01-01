@@ -6,7 +6,7 @@ import pytest
 import torch
 import torch.nn.functional as F
 
-from lc.bevplace import SIZE, BEVPlace, NetVLAD, bevplace_image
+from lc.bevplace import SIZE, BEVPlace, NetVLAD, bevplace_image, voxel_centroids
 
 WEIGHTS = Path(__file__).resolve().parents[1] / "runs/bevplace_kitti/model_best.pth.tar"
 
@@ -25,6 +25,12 @@ def test_image_layout_and_scale():
     assert img.shape == (SIZE, SIZE) and img.dtype == np.uint8 and img.max() == 255
     assert np.argwhere(img).tolist() == [[SIZE // 2 - 50, SIZE // 2 - 25]]
     assert bevplace_image(np.zeros((0, 4))).sum() == 0
+
+
+def test_voxel_centroids_grid_is_fixed_at_the_origin():
+    p = np.array([[.1, .1, .1], [.5, .3, .1], [-.1, .1, .1], [.8, .1, .1]])
+    got = voxel_centroids(p, 0.7)
+    assert np.allclose(got, [[-.1, .1, .1], [.3, .2, .1], [.8, .1, .1]])
 
 
 def test_netvlad_matches_definition():

@@ -203,13 +203,31 @@ flowchart LR
 - KAIST02 有 18 筆「錯但被接受」，三種起點都一樣，誤差都在 2.00–2.15 m，剛好過線。比較像真值偏了，但沒辦法證實。
 - 配對是用真值挑的，所以還不知道候選找錯時會怎樣。
 
+### SLAM 的稀疏點雲
+
+- **想知道：** SLAM 的 keyframe 只留 0.7 m 降採樣後的點雲（每張約 4 萬點剩 7 千點）。直接拿來做密度圖行不行？
+- **標準（先定好）：** 兩個序列的反向 R@5 和 GICP 對齊率都最多降 0.05，同向最多降 0.01。
+- **結果：沒過。** 找地點變差很多，算起點幾乎沒差。同向的 R@5 和 GICP 對齊率都沒變。
+
+| 反向 | KAIST02 R@5 | DCC01 R@5 | GICP 對齊（KAIST02 / DCC01） |
+|---|---|---|---|
+| 完整點雲 | 0.989 | 0.937 | 0.926 / 1.000 |
+| **SLAM 現在的（0.7 m，含車頂點）** | **0.902** | **0.610** | 0.918 / 0.996 |
+| 只加回車頂點 | 0.984 | 0.937 | 0.926 / 1.000 |
+| 只做 0.7 m 降採樣 | 0.915 | 0.619 | 0.913 / 0.996 |
+| 只做 0.4 m 降採樣 | 0.986 | 0.924 | 0.923 / 1.000 |
+| 只做 0.2 m 降採樣 | 0.984 | 0.942 | 0.929 / 1.000 |
+
+- **原因是 0.7 m 降採樣**，車頂點沒影響。密度圖數的是 0.4 m 的格子，點先併成 0.7 m 一個，很多格子就空了。
+- **決定建議：** C++ 在去畸變之後、降採樣**之前**做密度圖。里程計照用 0.7 m，模型不用重訓。
+- **限制：** GICP 仍用完整點雲，只測了起點。這裡的掃描沒有去畸變，和訓練時一樣，但 SLAM 的有，這個差別還沒測。
+
 ---
 
 ## 還沒做的事
 
-1. 測 SLAM 裡較稀疏的點雲（0.7 m 降採樣）會不會讓 BEVPlace++ 變差。用 Python 就能測。
-2. 接進 C++：ONNX 多輸出特徵圖，移植密度圖、角點、RANSAC，逐步和 Python 對答案。
-3. 方法定案後，DCC02 測一次。
+1. 接進 C++：ONNX 多輸出特徵圖，移植密度圖（用降採樣前的點雲）、角點、RANSAC，逐步和 Python 對答案。
+2. 方法定案後，DCC02 測一次。
 
 ## 重現
 
@@ -219,4 +237,6 @@ python scripts/compare_finetune.py                              # 實驗 10 的�
 python scripts/rerank.py                                        # 實驗 7
 python scripts/verify_gicp.py --seq DCC01                       # 實驗 8，會重寫 runs/gicp_DCC01
 python scripts/compare_start_pose.py --seq DCC01 --part start   # GICP 起點，再跑 --part gicp
+python scripts/preprocess_bevplace.py --leaf 0.7 --min-range 0 --out cache_bevplace_slam KAIST02 DCC01
+python scripts/compare_sparse.py cache_bevplace cache_bevplace_slam   # SLAM 的稀疏點雲
 ```

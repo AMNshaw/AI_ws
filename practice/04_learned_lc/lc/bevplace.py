@@ -23,6 +23,14 @@ RANGE, CELL = 40.0, 0.4
 SIZE = 2 * int(np.floor(RANGE / CELL + 1e-9)) + 1          # 201
 
 
+def voxel_centroids(p: np.ndarray, leaf: float) -> np.ndarray:
+    """(N, 3) -> one mean point per occupied voxel, grid fixed at the origin as in pcl::VoxelGrid."""
+    vox = np.floor(p / leaf).astype(np.int64)
+    _, inv, cnt = np.unique(vox, axis=0, return_inverse=True, return_counts=True)
+    inv = inv.ravel()
+    return np.stack([np.bincount(inv, p[:, k]) / cnt for k in range(3)], 1)
+
+
 def bevplace_image(points: np.ndarray, r: float = RANGE, g: float = CELL) -> np.ndarray:
     """(N, >=3) points -> (201, 201) uint8 density image, as the authors' gen_bev_images.py.
 

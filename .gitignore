@@ -15,4 +15,4 @@ practice/04_learned_lc/figures/
 *.pt
 *.pth
 *.onnx
-practice/04_learned_lc/cache_bevplace/
+practice/04_learned_lc/cache_bevplace*/

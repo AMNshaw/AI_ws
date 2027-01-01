@@ -29,7 +29,7 @@ flowchart TB
     E10["實驗 10：微調 BEVPlace++<br/>DCC01 反向 R@5 0.426 → 0.937"]
     O["匯出 ONNX<br/>輸出和 PyTorch 一致"]
     G["用 BEVPlace++ 猜 GICP 的起點<br/>DCC01 反向 89.2% → 100%"]
-    N["下一步：接進 C++ SLAM"]
+    N["下一步：接進 C++ SLAM<br/>密度圖要用降採樣前的點雲"]
     F["最後：DCC02 只測一次"]
 
     D --> S --> E1 --> E2 --> E3 --> E4 --> T
@@ -157,6 +157,7 @@ SLAM 會用 GICP 檢查前 5 名，所以更重要的是 R@5：微調後 **0.937
 | ★ 10 微調 BEVPlace++ | `bevplace_ft` | ★ [lc/bevplace.py](../lc/bevplace.py)、[scripts/preprocess_bevplace.py](../scripts/preprocess_bevplace.py)、[compare_finetune.py](../scripts/compare_finetune.py) |
 | 匯出 ONNX | — | [scripts/export_onnx.py](../scripts/export_onnx.py) |
 | ★ GICP 起點 | — | ★ [lc/bev_pose.py](../lc/bev_pose.py)、[scripts/compare_start_pose.py](../scripts/compare_start_pose.py) |
+| 稀疏點雲 | — | [scripts/compare_sparse.py](../scripts/compare_sparse.py) |
 
 BEVPlace++ 的測試在 [tests/test_bevplace.py](../tests/test_bevplace.py)。[lc/config.py](../lc/config.py) 只負責讀設定檔，每個階段都用到，可以跳過。
 
